@@ -1,9 +1,12 @@
+import type { Child } from 'hono/jsx';
 import type { Label, NetStats, RichRow } from '../lib/types';
 import { C } from '../lib/coin';
 import { CATEGORIES, SOURCES } from '../lib/types';
 import type { AddressStats, Block, Tx } from '../lib/chain';
 import { isCoinbase, mwebHint, netFor } from '../lib/chain';
 import { addressType } from '../lib/address';
+import { isHogAddr, peginKernel } from '../lib/mweb';
+import { MwebFlowsCard } from './mweb';
 import { ago, bytes, compactLtc, date, hashrate, LITOSHI, num, pct, shortHash, usd } from '../lib/format';
 import { Addr, Amount, AutoTag, Card, Copy, Delta, LabelChip, LineChart, Pager, Stat, Time, TxFlow, TxLink, Usd } from './ui';
 
@@ -45,9 +48,45 @@ function compactNum(n: number) {
   return n.toFixed(0);
 }
 
-export function RichTable(props: { rows: RichRow[]; labels: Map<string, Label[]>; stats: NetStats | null; compact?: boolean }) {
+/** MWEB is not an address, but it holds more than almost any: show where it would rank. */
+function MwebRow(props: { balance: number; supply: number; price: number; top: number; compact?: boolean }) {
+  return (
+    <tr class="mweb-row">
+      <td class="n">-</td>
+      <td class="a">
+        <a class="mweb-name" href="/mweb">
+          MWEB extension block
+        </a>{' '}
+        <span class="chip mweb">private</span> <span class="muted small">all coins held privately in MWEB, not one owner</span>
+      </td>
+      <td class="r">
+        <Amount lit={props.balance} unit={false} />
+      </td>
+      {props.price ? (
+        <td class="r hide-s">
+          <Usd lit={props.balance} price={props.price} />
+        </td>
+      ) : null}
+      <td class="r hide-s">
+        <span class="share">
+          {pct((props.balance / props.supply) * 100, 3)}
+          <i style={`width:${Math.min(100, (props.balance / props.top) * 100).toFixed(1)}%`} />
+        </span>
+      </td>
+      <td class="r hide-m" colSpan={props.compact ? 2 : 4}>
+        <a class="small" href="/mweb">MWEB explorer →</a>
+      </td>
+      <td class="hide-s" />
+    </tr>
+  );
+}
+
+export function RichTable(props: { rows: RichRow[]; labels: Map<string, Label[]>; stats: NetStats | null; compact?: boolean; mweb?: number | null }) {
   const supply = props.stats?.supply || 7.8e15;
   const price = props.stats?.price_usd ?? 0;
+  const mw = props.mweb ?? 0;
+  // Insert the MWEB row where its balance falls, if that is on this page.
+  const at = mw ? props.rows.findIndex((r, i) => r.balance < mw && (i > 0 ? props.rows[i - 1].balance >= mw : r.rank === 1)) : -1;
   return (
     <div class="table-wrap">
       <table class="tbl rich">
@@ -66,10 +105,12 @@ export function RichTable(props: { rows: RichRow[]; labels: Map<string, Label[]>
           </tr>
         </thead>
         <tbody>
-          {props.rows.map((r) => {
+          {props.rows.map((r, i) => {
             const tags = props.compact ? [] : autoTags(r, r.balance);
             return (
-              <tr>
+              <>
+              {i === at ? <MwebRow balance={mw} supply={supply} price={price} top={Math.max(props.rows[0].balance, mw)} compact={props.compact} /> : null}
+              <tr id={`r${r.rank}`}>
                 <td class="n">{r.rank}</td>
                 <td class="a">
                   <Addr address={r.address} labels={props.labels} max={2} />
@@ -105,6 +146,7 @@ export function RichTable(props: { rows: RichRow[]; labels: Map<string, Label[]>
                 {props.compact ? null : <td class="r hide-m">{r.tx_count === null ? <span class="muted">…</span> : num(r.tx_count)}</td>}
                 <td class="hide-s">{r.last_active ? <Time ts={r.last_active} /> : <span class="muted">…</span>}</td>
               </tr>
+              </>
             );
           })}
         </tbody>
@@ -120,9 +162,10 @@ export function HomePage(props: {
   rows: RichRow[];
   labels: Map<string, Label[]>;
   blocks: Block[];
-  dist: { top10: number; top100: number; top1000: number };
+  dist: { top10: number; top100: number; top1000: number; top10000: number; n: number };
   recentLabels: Label[];
   meta: { source: string; at: number } | null;
+  mweb?: number | null;
 }) {
   const s = props.stats;
   const supply = s?.supply || 1;
@@ -131,24 +174,25 @@ export function HomePage(props: {
       <section class="hero">
         <h1>{C.name} rich list &amp; address registry</h1>
         <p class="lead">
-          The 1,000 largest {C.name} addresses, who owns them, and where their coins move. Every label is open: anyone can add one, vote on it, or suggest a fix.
+          The {num(props.dist.n || 10000)} largest {C.name} addresses, who owns them, and where their coins move. Every label is open: anyone can add one, vote on it, or suggest a fix.
         </p>
       </section>
       <StatsStrip s={s} />
-      <div class="grid-3">
+      <div class="stats">
         <Stat label="Top 10 addresses hold" value={pct((props.dist.top10 / supply) * 100)} sub={`${compactLtc(props.dist.top10)} ${C.ticker}`} />
         <Stat label="Top 100 hold" value={pct((props.dist.top100 / supply) * 100)} sub={`${compactLtc(props.dist.top100)} ${C.ticker}`} />
         <Stat label="Top 1,000 hold" value={pct((props.dist.top1000 / supply) * 100)} sub={`${compactLtc(props.dist.top1000)} ${C.ticker}`} />
+        {props.dist.n > 1000 ? <Stat label={`Top ${num(props.dist.n)} hold`} value={pct((props.dist.top10000 / supply) * 100)} sub={`${compactLtc(props.dist.top10000)} ${C.ticker}`} /> : null}
       </div>
       <Card
         title="Richest addresses"
         right={
           <>
-            {props.meta ? <span class="muted small">updated <Time ts={props.meta.at} /> · {props.meta.source}</span> : null} <a href="/rich-list">Full top 1,000 →</a>
+            {props.meta ? <span class="muted small">updated <Time ts={props.meta.at} /> · {props.meta.source}</span> : null} <a href="/rich-list">Full top {num(props.dist.n || 1000)} →</a>
           </>
         }
       >
-        {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={s} compact /> : <p class="muted">The rich list is loading for the first time. Check back in a minute.</p>}
+        {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={s} compact mweb={props.mweb} /> : <p class="muted">The rich list is loading for the first time. Check back in a minute.</p>}
       </Card>
       <div class="grid-2">
         <Card title="Latest blocks" right={<a href="/blocks">All blocks →</a>}>
@@ -193,22 +237,74 @@ export function RichListPage(props: {
   pages: number;
   filter: string;
   total: number;
-  meta: { source: string; at: number } | null;
+  meta: { source: string; at: number; count?: number } | null;
   byCategory: { category: string; n: number; bal: number }[];
+  dist: { tiers: { n: number; bal: number }[]; bands: { min: number; max: number | null; n: number; bal: number }[] } | null;
+  mweb?: number | null;
 }) {
   const f = props.filter;
+  const count = props.meta?.count ?? 1000;
   const href = (p: number) => `/rich-list?page=${p}${f ? `&filter=${f}` : ''}`;
   const supply = props.stats?.supply || 1;
   return (
     <>
       <div class="page-h">
-        <h1>Top 1,000 richest {C.name} addresses</h1>
+        <h1>Top {num(count)} richest {C.name} addresses</h1>
         <p class="muted">
-          Ranked by confirmed balance. {props.meta ? <>Updated <Time ts={props.meta.at} /> from {props.meta.source}. </> : null}
+          Ranked by confirmed balance. {props.meta ? <>Top 1,000 updated <Time ts={props.meta.at} /> from {props.meta.source}; ranks past 1,000 refresh daily. </> : null}
           24h / 7d / 30d columns compare against our daily snapshots.{' '}
           <a href={`/rich-list.csv${f ? `?filter=${f}` : ''}`}>Download CSV</a>
         </p>
       </div>
+      {props.dist && !f && props.page === 1 ? (
+        <div class="grid-2">
+          <Card title="Concentration">
+            <table class="tbl dist">
+              <thead>
+                <tr>
+                  <th>Addresses</th>
+                  <th class="r">Hold</th>
+                  <th class="r">% of supply</th>
+                </tr>
+              </thead>
+              <tbody>
+                {props.dist.tiers.map((t) => (
+                  <tr>
+                    <td>Top {num(t.n)}</td>
+                    <td class="r">{compactLtc(t.bal)} {C.ticker}</td>
+                    <td class="r">{pct((t.bal / supply) * 100, 2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+          <Card title="By balance">
+            <table class="tbl dist">
+              <thead>
+                <tr>
+                  <th>Balance ({C.ticker})</th>
+                  <th class="r">Addresses</th>
+                  <th class="r">Hold</th>
+                  <th class="r">% of supply</th>
+                </tr>
+              </thead>
+              <tbody>
+                {props.dist.bands.map((b) => (
+                  <tr>
+                    <td>
+                      {b.max === null ? `${compactLtc(b.min * LITOSHI)}+` : `${compactLtc(b.min * LITOSHI)} - ${compactLtc(b.max * LITOSHI)}`}
+                    </td>
+                    <td class="r">{num(b.n)}</td>
+                    <td class="r">{compactLtc(b.bal)}</td>
+                    <td class="r">{pct((b.bal / supply) * 100, 2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p class="muted small">Within the top {num(count)}.</p>
+          </Card>
+        </div>
+      ) : null}
       {props.byCategory.length ? (
         <div class="cat-strip">
           {props.byCategory.map((c) => (
@@ -234,9 +330,13 @@ export function RichListPage(props: {
           </a>
         ))}
         <span class="muted small">{num(props.total)} addresses</span>
+        <form class="rank-jump" action="/rich-list" method="get">
+          <input type="number" name="rank" min="1" max={count} placeholder="Rank #" aria-label="Jump to rank" />
+          <button class="btn small" type="submit">Go</button>
+        </form>
       </div>
       <Card>
-        {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={props.stats} /> : <p class="muted">Nothing matches this filter.</p>}
+        {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={props.stats} mweb={f ? null : props.mweb} /> : <p class="muted">Nothing matches this filter.</p>}
         <Pager page={props.page} pages={props.pages} href={href} />
       </Card>
     </>
@@ -261,6 +361,7 @@ export function AddressPage(props: {
   isFirstPage: boolean;
   turnstileKey?: string;
   related: { address: string; balance: number | null }[];
+  mwebFlows?: Parameters<typeof MwebFlowsCard>[0] | null;
 }) {
   const st = props.stats;
   const bal = st.chain_stats.funded_txo_sum - st.chain_stats.spent_txo_sum;
@@ -302,6 +403,8 @@ export function AddressPage(props: {
           <LineChart points={props.history} step fmt={(y) => compactLtc(y * LITOSHI) + ' ' + C.ticker} />
         </Card>
       ) : null}
+
+      {props.mwebFlows ? <MwebFlowsCard {...props.mwebFlows} /> : null}
 
       <div class="grid-main">
         <Card
@@ -478,6 +581,17 @@ export function TxPage(props: { tx: Tx; labels: Map<string, Label[]>; tip: numbe
         <Stat label="Fee" value={cb ? 'none (coinbase)' : <Amount lit={tx.fee} />} sub={cb ? undefined : `${(tx.fee / vsize).toFixed(2)} ${C.small}/vB`} />
         <Stat label="Size" value={`${num(vsize)} vB`} sub={`${num(tx.size)} B · ${num(tx.weight)} WU`} />
       </div>
+      {mweb === 'MWEB HogEx' ? (
+        <p class="note small">
+          This is the HogEx (integrating transaction) of block{' '}
+          {tx.status.block_height ? <a href={`/block/${tx.status.block_height}#mweb`}>#{num(tx.status.block_height)}</a> : 'pending'}. It carries the whole MWEB balance from one block
+          to the next, takes in this block's peg-ins and pays out its peg-outs (outputs after the first). <a href="/mweb">About MWEB</a>
+        </p>
+      ) : mweb === 'MWEB peg-in' ? (
+        <p class="note small">
+          This transaction pegs coins into MWEB, Litecoin's private extension block. From here the coins move privately; they reappear only if pegged out. <a href="/mweb">About MWEB</a>
+        </p>
+      ) : null}
       <Card title={`${tx.vin.length} input${tx.vin.length === 1 ? '' : 's'} → ${tx.vout.length} output${tx.vout.length === 1 ? '' : 's'}`}>
         <div class="tx-io big">
           <ul class="io">
@@ -508,7 +622,15 @@ export function TxPage(props: { tx: Tx; labels: Map<string, Label[]>; tip: numbe
               <li>
                 <span class="idx muted">{n}</span>
                 <span class="grow">
-                  {o.scriptpubkey_address ? (
+                  {peginKernel(o.scriptpubkey) ? (
+                    <span>
+                      <span class="chip peg-in">into MWEB</span> kernel <a class="mono" href={`/mweb/kernel/${peginKernel(o.scriptpubkey)}`}>{shortHash(peginKernel(o.scriptpubkey)!, 8)}</a>
+                    </span>
+                  ) : isHogAddr(o.scriptpubkey) ? (
+                    <span>
+                      <span class="chip mweb">MWEB balance</span> <span class="muted small">carried to the next block</span>
+                    </span>
+                  ) : o.scriptpubkey_address ? (
                     <Addr address={o.scriptpubkey_address} labels={props.labels} max={2} />
                   ) : (
                     <span class="muted">{o.scriptpubkey_type === 'op_return' ? `OP_RETURN ${opReturnText(o.scriptpubkey_asm)}` : o.scriptpubkey_type}</span>
@@ -612,7 +734,7 @@ export function BlocksPage(props: { blocks: Block[]; from: number | null }) {
   );
 }
 
-export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, Label[]>; tip: number; price: number; start: number; pageSize: number }) {
+export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, Label[]>; tip: number; price: number; start: number; pageSize: number; extra?: Child }) {
   const b = props.block;
   const conf = props.tip - b.height + 1;
   const ps = props.pageSize;
@@ -640,6 +762,7 @@ export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, 
         {b.extras?.totalOutputAmt !== undefined ? <Stat label="Total output" value={`${compactLtc(b.extras.totalOutputAmt)} ${C.ticker}`} sub={<Usd lit={b.extras.totalOutputAmt} price={props.price} />} /> : null}
         <Stat label="Miner" value={b.extras?.pool?.name && b.extras.pool.name !== 'Unknown' ? b.extras.pool.name : minerAddr ? 'payout address' : 'unknown'} sub={minerAddr ? <a class="mono" href={`/address/${minerAddr}`}>{shortHash(minerAddr, 6)}</a> : undefined} />
       </div>
+      {props.start === 0 ? props.extra : null}
       <Card title={`Transactions ${props.start + 1}-${Math.min(props.start + ps, b.tx_count)} of ${num(b.tx_count)}`}>
         {props.txs.map((tx) => (
           <TxFlow tx={tx} labels={props.labels} tip={props.tip} price={props.price} max={4} />
@@ -804,7 +927,7 @@ export function LabelsPage(props: {
                 <th>Entity</th>
                 <th class="hide-s">Category</th>
                 <th class="r">Addresses</th>
-                <th class="r">Holdings (top 1,000)</th>
+                <th class="r">Holdings (top 10,000)</th>
               </tr>
             </thead>
             <tbody>
@@ -829,7 +952,13 @@ export function LabelsPage(props: {
   );
 }
 
-export function EntityPage(props: { slug: string; labels: Label[]; balances: Map<string, { balance: number; rank: number }>; price: number }) {
+export function EntityPage(props: {
+  slug: string;
+  labels: Label[];
+  balances: Map<string, { balance: number; rank: number }>;
+  price: number;
+  mwebFlows?: Parameters<typeof MwebFlowsCard>[0] | null;
+}) {
   const name = props.labels.find((l) => l.status === 'verified')?.name ?? props.labels[0]?.name ?? props.slug;
   const byAddr = new Map<string, Label>();
   for (const l of props.labels) if (!byAddr.has(l.address)) byAddr.set(l.address, l);
@@ -845,7 +974,7 @@ export function EntityPage(props: { slug: string; labels: Label[]; balances: Map
           {total ? (
             <>
               {' '}
-              · <Amount lit={total} /> in the top 1,000 <Usd lit={total} price={props.price} />
+              · <Amount lit={total} /> in the top 10,000 <Usd lit={total} price={props.price} />
             </>
           ) : null}
         </p>
@@ -874,12 +1003,13 @@ export function EntityPage(props: { slug: string; labels: Label[]; balances: Map
                     <LabelChip label={l} />
                   </td>
                   <td class="r">{props.balances.get(a)?.rank ?? <span class="muted">-</span>}</td>
-                  <td class="r">{props.balances.has(a) ? <Amount lit={props.balances.get(a)!.balance} unit={false} /> : <span class="muted">outside top 1,000</span>}</td>
+                  <td class="r">{props.balances.has(a) ? <Amount lit={props.balances.get(a)!.balance} unit={false} /> : <span class="muted">outside top 10,000</span>}</td>
                 </tr>
               ))}
           </tbody>
         </table>
       </Card>
+      {props.mwebFlows ? <MwebFlowsCard {...props.mwebFlows} title={`${name} and MWEB`} /> : null}
     </>
   );
 }
@@ -974,13 +1104,19 @@ export function AdminPage(props: { labels: Label[]; token: string; filter: strin
 
 export function ApiPage(props: { base: string }) {
   const eps: [string, string][] = [
-    ['/api/v1/rich-list?limit=100&offset=0', 'Top 1,000 addresses with balance, rank and top label.'],
+    ['/api/v1/rich-list?limit=100&offset=0', 'Top 10,000 addresses with balance, rank and labels (up to 1,000 per call).'],
     ['/api/v1/address/{address}', 'Balance, totals and all labels for one address.'],
     ['/api/v1/labels?since={unix}&limit=500', 'The whole registry, newest first. Use since= to sync incrementally.'],
     ['/api/v1/labels/{address}', 'Labels for one address.'],
     ['/api/v1/entity/{slug}', 'All addresses for one entity.'],
     ['/api/v1/tx/{txid}', 'Transaction with labels attached to every input and output.'],
     ['/api/v1/stats', 'Network stats and rich list distribution.'],
+    ...(C.id === 'ltc'
+      ? ([
+          ['/api/v1/mweb', 'Coins held in MWEB and the last 24h of peg-ins, peg-outs, kernels and fees.'],
+          ['/api/v1/mweb/flows/{address}', 'Peg-ins funded by, and peg-outs paid to, one address.'],
+        ] as [string, string][])
+      : []),
     ['POST /api/v1/labels', 'Submit a label. JSON body: {address, name, category, url?, note?}. Rate limited.'],
     ['POST /api/v1/labels/{id}/vote', 'JSON body: {value: 1 | -1}. One vote per client.'],
   ];

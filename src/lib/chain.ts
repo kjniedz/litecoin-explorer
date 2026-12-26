@@ -95,7 +95,7 @@ export interface ChainApi {
 type FetchOpts = { ttl: number; ctx?: Ctx; headers?: Record<string, string>; text?: boolean };
 
 /** fetch + edge cache. 400/404 become NotFound. */
-async function cachedFetch(url: string, o: FetchOpts): Promise<string> {
+export async function cachedFetch(url: string, o: FetchOpts): Promise<string> {
   const cache = caches.default;
   const key = new Request('https://cache.internal/' + encodeURIComponent(url));
   const hit = await cache.match(key);
@@ -571,10 +571,9 @@ export function isCoinbase(tx: Tx): boolean {
 
 /** MWEB activity shows up as peg-in outputs / HogEx txs with non-standard script types. */
 export function mwebHint(tx: Tx): string | null {
-  const types = new Set(tx.vout.map((o) => o.scriptpubkey_type));
-  if ([...types].some((t) => t.includes('mweb') || t === 'witness_mweb_pegin')) return 'MWEB peg-in';
+  // Peg-in outputs are witness v9 (0x59 0x20 <kernel id>); the HogEx pays the HogAddr, witness v8 (0x58 0x20 <hash>).
+  if (tx.vout.some((o) => o.scriptpubkey?.length === 68 && o.scriptpubkey.startsWith('5820'))) return 'MWEB HogEx';
+  if (tx.vout.some((o) => o.scriptpubkey?.length === 68 && o.scriptpubkey.startsWith('5920'))) return 'MWEB peg-in';
   if (tx.vin.some((i) => i.is_pegin)) return 'MWEB';
-  // HogEx (integrating tx) is the last tx of a block and spends the previous HogAddr.
-  if (tx.vout.some((o) => o.scriptpubkey_type === 'witness_mweb_hogaddr')) return 'MWEB HogEx';
   return null;
 }

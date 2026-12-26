@@ -13,7 +13,7 @@ export interface PageMeta {
   sister?: { name: string; url: string } | null;
 }
 
-const ASSET_V = '11';
+const ASSET_V = '12';
 
 export function Layout(props: { meta: PageMeta; children: Child }) {
   const { meta } = props;
@@ -22,6 +22,7 @@ export function Layout(props: { meta: PageMeta; children: Child }) {
     ['/rich-list', 'Rich List'],
     ['/labels', 'Registry'],
     ['/blocks', 'Blocks'],
+    ...(C.id === 'ltc' ? [['/mweb', 'MWEB']] : []),
     ['/mempool', 'Mempool'],
     ['/api', 'API'],
   ];

@@ -7,7 +7,10 @@ import { CATEGORIES } from './lib/types';
 import { chain, NotFound, setBlockchairKey, setSoChainKey, type Tx } from './lib/chain';
 import { C as COIN, setCoin } from './lib/coin';
 import { classify, isAddress, isTxid, normalizeAddress } from './lib/address';
-import { getStats, runScheduled, refreshRichList, enrichAddresses, refreshStats } from './lib/jobs';
+import { getStats, runScheduled, refreshRichList, refreshDeep, enrichAddresses, refreshStats } from './lib/jobs';
+import { mweb, sumBuckets } from './lib/mweb';
+import { flowCoverage, flowsForAddresses, indexMweb, largestFlows, topCounterparties } from './lib/mwebflow';
+import { MwebBlockSection, MwebBlocksPage, MwebKernelPage, MwebOutputPage, MwebPage } from './views/mweb';
 import { kvGet } from './lib/kv';
 import { allLabelsForAddress, clientHash, labelsFor, myVotes, rateLimit, submitLabel, verifyTurnstile, vote, HIDE_SCORE } from './lib/labels';
 import { day, LITOSHI } from './lib/format';
@@ -95,7 +98,7 @@ function filterSql(f: string): { where: string; binds: unknown[] } {
 }
 
 async function richMeta(env: Env) {
-  return (await kvGet<{ source: string; at: number; count: number }>(env.DB, 'richlist:meta'))?.v ?? null;
+  return (await kvGet<{ source: string; at: number; count: number; top?: number }>(env.DB, 'richlist:meta'))?.v ?? null;
 }
 
 async function ensureRichList(c: C) {
@@ -108,6 +111,22 @@ async function ensureRichList(c: C) {
       console.error('inline richlist failed', String(e));
     }
   }
+}
+
+const DIST_SQL = `SELECT COALESCE(TOTAL(CASE WHEN rank <= 10 THEN balance END), 0) AS top10,
+  COALESCE(TOTAL(CASE WHEN rank <= 100 THEN balance END), 0) AS top100,
+  COALESCE(TOTAL(CASE WHEN rank <= 1000 THEN balance END), 0) AS top1000,
+  COALESCE(TOTAL(balance), 0) AS top10000, COUNT(*) AS n FROM rich_list`;
+type Dist = { top10: number; top100: number; top1000: number; top10000: number; n: number };
+const NO_DIST: Dist = { top10: 0, top100: 0, top1000: 0, top10000: 0, n: 0 };
+
+/** Coins held in MWEB (Litecoin only), or null when unknown. */
+async function mwebBalance(c: C): Promise<number | null> {
+  if (COIN.id !== 'ltc') return null;
+  return mweb
+    .supply(c.executionCtx)
+    .then((s) => s.currentLitoshi)
+    .catch(() => null);
 }
 
 function ioAddresses(txs: Tx[]): string[] {
@@ -123,35 +142,36 @@ function ioAddresses(txs: Tx[]): string[] {
 
 app.get('/', async (c) => {
   await ensureRichList(c);
-  const [stats, rows, blocks, dist, recent, meta] = await Promise.all([
+  const [stats, rows, blocks, dist, recent, meta, mw] = await Promise.all([
     getStats(c.env, c.executionCtx),
     richRows(c.env, '', [], 25),
     chain.blocks(undefined, c.executionCtx).catch(() => []),
-    c.env.DB.prepare(
-      `SELECT COALESCE(TOTAL(CASE WHEN rank <= 10 THEN balance END), 0) AS top10,
-              COALESCE(TOTAL(CASE WHEN rank <= 100 THEN balance END), 0) AS top100,
-              COALESCE(TOTAL(balance), 0) AS top1000 FROM rich_list`,
-    ).first<{ top10: number; top100: number; top1000: number }>(),
+    c.env.DB.prepare(DIST_SQL).first<Dist>(),
     c.env.DB.prepare(`SELECT * FROM labels WHERE source IN ('community','admin') AND status != 'hidden' AND score > ? ORDER BY created_at DESC LIMIT 8`)
       .bind(HIDE_SCORE)
       .all<Label>(),
     richMeta(c.env),
+    mwebBalance(c),
   ]);
   const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
   return page(
     c,
     c.env.SITE_NAME,
-    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? { top10: 0, top100: 0, top1000: 0 }} recentLabels={recent.results} meta={meta} />,
-    { description: `Top 1,000 richest ${COIN.name} addresses with owner labels, balance changes and a transaction explorer.` },
+    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} />,
+    { description: `Top 10,000 richest ${COIN.name} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''} and a transaction explorer.` },
   );
 });
 
 app.get('/rich-list', async (c) => {
   await ensureRichList(c);
-  const pageNo = Math.max(1, Math.min(10, Number(c.req.query('page')) || 1));
+  const jump = Number(c.req.query('rank'));
+  if (jump >= 1) return c.redirect(`/rich-list?page=${Math.ceil(Math.min(jump, 10_000) / 100)}#r${Math.floor(Math.min(jump, 10_000))}`);
+  const pageNo = Math.max(1, Math.min(100, Number(c.req.query('page')) || 1));
   const filter = c.req.query('filter') ?? '';
   const { where, binds } = filterSql(filter);
-  const [rows, total, stats, meta, byCat] = await Promise.all([
+  const w = COIN.whale; // band edges scale with the coin
+  const edges = [w * 10, w, w / 10, w / 100, w / 1000];
+  const [rows, total, stats, meta, byCat, dist, bands, mw] = await Promise.all([
     richRows(c.env, where, binds, 100, (pageNo - 1) * 100),
     c.env.DB.prepare(`SELECT COUNT(*) AS n FROM rich_list r LEFT JOIN address_info i ON i.address = r.address ${where}`)
       .bind(...binds)
@@ -165,20 +185,40 @@ app.get('/rich-list', async (c) => {
     )
       .bind(HIDE_SCORE)
       .all<{ category: string; n: number; bal: number }>(),
+    pageNo === 1 && !filter ? c.env.DB.prepare(DIST_SQL).first<Dist>() : Promise.resolve(null),
+    pageNo === 1 && !filter
+      ? c.env.DB.prepare(
+          `SELECT ${edges.map((e, i) => `COALESCE(SUM(balance >= ${e * LITOSHI}${i ? ` AND balance < ${edges[i - 1] * LITOSHI}` : ''}), 0) AS n${i}, COALESCE(TOTAL(CASE WHEN balance >= ${e * LITOSHI}${i ? ` AND balance < ${edges[i - 1] * LITOSHI}` : ''} THEN balance END), 0) AS b${i}`).join(', ')},
+             COALESCE(SUM(balance < ${edges[edges.length - 1] * LITOSHI}), 0) AS nx, COALESCE(TOTAL(CASE WHEN balance < ${edges[edges.length - 1] * LITOSHI} THEN balance END), 0) AS bx
+           FROM rich_list`,
+        ).first<Record<string, number>>()
+      : Promise.resolve(null),
+    filter ? Promise.resolve(null) : mwebBalance(c),
   ]);
   const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
   const pages = Math.max(1, Math.ceil((total?.n ?? 0) / 100));
+  const distView =
+    dist && bands
+      ? {
+          tiers: [10, 100, 1000, 10000].filter((n) => n <= Math.max(dist.n, 10)).map((n) => ({ n: Math.min(n, dist.n), bal: n === 10 ? dist.top10 : n === 100 ? dist.top100 : n === 1000 ? dist.top1000 : dist.top10000 })),
+          bands: [
+            ...edges.map((e, i) => ({ min: e, max: i ? edges[i - 1] : null, n: bands[`n${i}`], bal: bands[`b${i}`] })),
+            ...(bands.nx ? [{ min: 0, max: edges[edges.length - 1], n: bands.nx, bal: bands.bx }] : []),
+          ].filter((b) => b.n > 0),
+        }
+      : null;
+  const count = meta?.count ?? total?.n ?? 1000;
   return page(
     c,
-    `Top 1,000 richest ${COIN.name} addresses`,
-    <RichListPage rows={rows} labels={labels} stats={stats} page={pageNo} pages={pages} filter={filter} total={total?.n ?? 0} meta={meta} byCategory={byCat.results} />,
-    { description: `${COIN.name} rich list: the 1,000 largest ${COIN.ticker} addresses ranked by balance, with owner labels and 24h, 7d and 30d changes.` },
+    `Top ${count.toLocaleString('en-US')} richest ${COIN.name} addresses`,
+    <RichListPage rows={rows} labels={labels} stats={stats} page={pageNo} pages={pages} filter={filter} total={total?.n ?? 0} meta={meta} byCategory={byCat.results} dist={distView} mweb={mw} />,
+    { description: `${COIN.name} rich list: the ${count.toLocaleString('en-US')} largest ${COIN.ticker} addresses ranked by balance, with owner labels and 24h, 7d and 30d changes.`, noindex: pageNo > 10 || !!filter },
   );
 });
 
 app.get('/rich-list.csv', async (c) => {
   const { where, binds } = filterSql(c.req.query('filter') ?? '');
-  const rows = await richRows(c.env, where, binds, 1000, 0);
+  const rows = await richRows(c.env, where, binds, 10_000, 0);
   const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
   const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
   const lines = [`rank,address,balance_${COIN.id},label,category,tx_count,last_active`];
@@ -196,7 +236,7 @@ app.get('/address/:addr', async (c) => {
   if (a !== c.req.param('addr')) return c.redirect(`/address/${a}`, 301);
   const after = c.req.query('after');
   try {
-    const [stats, txPage, tip, price, labels, rankRow, info] = await Promise.all([
+    const [stats, txPage, tip, price, labels, rankRow, info, flows] = await Promise.all([
       chain.address(a, c.executionCtx),
       chain.addressTxs(a, after && /^([0-9a-f]{64}|\d{1,6})$/.test(after) ? after : undefined, c.executionCtx),
       chain.tipHeight(c.executionCtx).catch(() => 0),
@@ -204,6 +244,7 @@ app.get('/address/:addr', async (c) => {
       allLabelsForAddress(c.env.DB, a),
       c.env.DB.prepare('SELECT rank FROM rich_list WHERE address = ?').bind(a).first<{ rank: number }>(),
       c.env.DB.prepare('SELECT tx_count, last_active, first_seen FROM address_info WHERE address = ?').bind(a).first<{ tx_count: number; last_active: number; first_seen: number }>(),
+      COIN.id === 'ltc' && !after ? flowsForAddresses(c.env.DB, [a], 10).catch(() => null) : Promise.resolve(null),
     ]);
     const txs = txPage.txs;
     if (!stats.chain_stats.tx_count && info?.tx_count) stats.chain_stats.tx_count = info.tx_count;
@@ -262,6 +303,7 @@ app.get('/address/:addr', async (c) => {
         isFirstPage={!after}
         turnstileKey={c.env.TURNSTILE_SITE_KEY}
         related={related}
+        mwebFlows={flows && (flows.totals.in_n || flows.totals.out_n) ? { flows: flows.rows, totals: flows.totals, labels: ioLabels, self: a } : null}
       />,
       { description: `${COIN.name} address ${a}${top ? ` labelled ${top}` : ''}: balance, labels and transaction history.`, noindex: !!after },
     );
@@ -285,6 +327,13 @@ app.get('/tx/:id', async (c) => {
         await chain.block(id, c.executionCtx);
         return c.redirect(`/block/${id}`);
       } catch {}
+      if (COIN.id === 'ltc') {
+        // MWEB kernel and output ids are 64 hex too
+        const k = await mweb.kernel(id, c.executionCtx).catch(() => null);
+        if (k?.tier1 || k?.tier3) return c.redirect(`/mweb/kernel/${id}`);
+        const o = await mweb.output(id, c.executionCtx).catch(() => null);
+        if (o?.output) return c.redirect(`/mweb/output/${id}`);
+      }
       return page(c, 'Not found', <MessagePage title="Transaction not found" body={`No transaction with this id on ${COIN.name} mainnet.`} />, { noindex: true }, 404);
     }
     throw e;
@@ -297,13 +346,20 @@ app.get('/block/:id', async (c) => {
     const ps = chain.blockPageSize;
     const start = Math.max(0, Math.floor((Number(c.req.query('start')) || 0) / ps) * ps);
     const block = await chain.block(/^\d+$/.test(id) ? id : id.toLowerCase(), c.executionCtx);
-    const [txs, tip, price] = await Promise.all([
+    const [txs, tip, price, mb] = await Promise.all([
       chain.blockTxs(block.id, start, c.executionCtx),
       chain.tipHeight(c.executionCtx).catch(() => 0),
       chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0),
+      COIN.id === 'ltc' && start === 0 ? mweb.block(block.id, c.executionCtx).catch(() => null) : Promise.resolve(null),
     ]);
-    const labels = await labelsFor(c.env.DB, ioAddresses(txs));
-    return page(c, `Block ${block.height}`, <BlockPage block={block} txs={txs} labels={labels} tip={tip} price={price} start={start} pageSize={ps} />, { description: `${COIN.name} block ${block.height}` });
+    const pegoutAddrs = (mb?.hogEx?.pegoutOutputs ?? []).map((o) => o.addresses?.[0]).filter((x): x is string => !!x);
+    const labels = await labelsFor(c.env.DB, [...ioAddresses(txs), ...pegoutAddrs]);
+    return page(
+      c,
+      `Block ${block.height}`,
+      <BlockPage block={block} txs={txs} labels={labels} tip={tip} price={price} start={start} pageSize={ps} extra={mb ? <MwebBlockSection d={mb} labels={labels} /> : null} />,
+      { description: `${COIN.name} block ${block.height}` },
+    );
   } catch (e) {
     if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Block not found" body="No block with this height or hash." />, { noindex: true }, 404);
     throw e;
@@ -322,6 +378,99 @@ app.get('/mempool', async (c) => {
   const seen = new Set<string>();
   const uniq = recent.filter((r) => (seen.has(r.txid) ? false : (seen.add(r.txid), true)));
   return page(c, `${COIN.name} mempool`, <MempoolPage mp={mp} recent={uniq} fees={fees} />);
+});
+
+// ---------- MWEB (Litecoin) ----------
+
+const mwebOnly = (c: C) => (COIN.id === 'ltc' ? null : page(c, 'Not found', <MessagePage title="Not available" body={`${COIN.name} has no MWEB.`} />, { noindex: true }, 404));
+
+app.get('/mweb', async (c) => {
+  const no = mwebOnly(c);
+  if (no) return no;
+  const t = ts();
+  const ctx = c.executionCtx;
+  const [supply, stats, day1, now1, hist, daily, blocks, tip, pool, topIn, topOut, largest, cov] = await Promise.all([
+    mweb.supply(ctx).catch(() => null),
+    getStats(c.env, ctx),
+    mweb.series('1d', ctx).catch(() => null),
+    mweb.seriesNow('1d', ctx).catch(() => null),
+    mweb.series('all', ctx).catch(() => null),
+    mweb.series('3m', ctx).catch(() => null),
+    mweb.blocks(undefined, 25, ctx).catch(() => null),
+    chain.tipHeight(ctx).catch(() => 0),
+    mweb.mempool(ctx).catch(() => null),
+    topCounterparties(c.env.DB, 'in', t - 30 * 86400).catch(() => []),
+    topCounterparties(c.env.DB, 'out', t - 30 * 86400).catch(() => []),
+    largestFlows(c.env.DB, t - 7 * 86400).catch(() => []),
+    flowCoverage(c.env.DB).catch(() => ({ from: null, to: null, n: 0 })),
+  ]);
+  // Last 24 closed hourly buckets plus the open one, trimmed to 24h.
+  const hours = [...(day1?.buckets ?? []), ...(now1 ? [now1] : [])].filter((b) => b.t > t - 86400 - 3600).slice(-24);
+  const rank = supply ? await c.env.DB.prepare('SELECT COUNT(*) + 1 AS r FROM rich_list WHERE balance > ?').bind(supply.currentLitoshi).first<{ r: number }>() : null;
+  const labels = await labelsFor(c.env.DB, [...topIn, ...topOut, ...largest].map((r) => r.address).filter((x): x is string => !!x));
+  // Mempool entries the indexer has held for over a day are stale, not pending.
+  const pending = (pool?.items ?? []).filter((p) => p.Status === 'pending' && Date.parse(p.ObservedAt) > Date.now() - 86400_000);
+  return page(
+    c,
+    'Litecoin MWEB explorer',
+    <MwebPage
+      supply={supply}
+      circulating={stats?.supply ?? 0}
+      price={stats?.price_usd ?? 0}
+      day={hours.length ? sumBuckets(hours) : null}
+      rank={rank?.r ?? null}
+      history={hist?.buckets ?? []}
+      daily={daily?.buckets ?? []}
+      blocks={blocks?.items ?? []}
+      asOf={blocks?.as_of_height ?? 0}
+      tip={tip}
+      pending={pending}
+      topIn={topIn}
+      topOut={topOut}
+      largest={largest}
+      labels={labels}
+      coverage={cov}
+    />,
+    { description: 'Litecoin MWEB (MimbleWimble Extension Block) explorer: coins held in MWEB, peg-ins and peg-outs by address, kernels, outputs and pending MWEB transactions.' },
+  );
+});
+
+app.get('/mweb/blocks', async (c) => {
+  const no = mwebOnly(c);
+  if (no) return no;
+  const q = c.req.query('before');
+  const before = q && /^\d{1,8}$/.test(q) ? Number(q) : null;
+  const r = await mweb.blocks(before ?? undefined, 50, c.executionCtx);
+  return page(c, 'MWEB blocks', <MwebBlocksPage rows={r.items} before={before} asOf={r.as_of_height} />, { noindex: !!before });
+});
+
+app.get('/mweb/kernel/:id', async (c) => {
+  const no = mwebOnly(c);
+  if (no) return no;
+  const id = c.req.param('id').toLowerCase();
+  try {
+    const k = await mweb.kernel(id, c.executionCtx);
+    const addrs = (k.tier1?.kernel.pegouts ?? []).map((o) => o.addresses?.[0]).filter((x): x is string => !!x);
+    const labels = await labelsFor(c.env.DB, addrs);
+    return page(c, `MWEB kernel ${id.slice(0, 12)}…`, <MwebKernelPage k={k} labels={labels} />, { description: `Litecoin MWEB kernel ${id}` });
+  } catch (e) {
+    if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Kernel not found" body="No MWEB kernel with this id is indexed yet." />, { noindex: true }, 404);
+    throw e;
+  }
+});
+
+app.get('/mweb/output/:id', async (c) => {
+  const no = mwebOnly(c);
+  if (no) return no;
+  const id = c.req.param('id').toLowerCase();
+  try {
+    const o = await mweb.output(id, c.executionCtx);
+    const spend = await mweb.spendOf(id, c.executionCtx).catch(() => null);
+    return page(c, `MWEB output ${id.slice(0, 12)}…`, <MwebOutputPage o={o} spend={spend?.input ? spend : null} />, { description: `Litecoin MWEB output ${id}` });
+  } catch (e) {
+    if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Output not found" body="No MWEB output with this id is indexed yet." />, { noindex: true }, 404);
+    throw e;
+  }
 });
 
 app.get('/search', async (c) => {
@@ -456,8 +605,22 @@ app.get('/entity/:slug', async (c) => {
   const { results: bals } = await c.env.DB.prepare(`SELECT address, balance, rank FROM rich_list WHERE address IN (${addrs.map(() => '?').join(',')})`)
     .bind(...addrs)
     .all<{ address: string; balance: number; rank: number }>();
-  const price = await chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0);
-  return page(c, results[0].name, <EntityPage slug={slug} labels={results} balances={new Map(bals.map((b) => [b.address, b]))} price={price} />, {
+  const [price, flows] = await Promise.all([
+    chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0),
+    COIN.id === 'ltc' ? flowsForAddresses(c.env.DB, addrs, 15).catch(() => null) : Promise.resolve(null),
+  ]);
+  const flowLabels = flows?.rows.length ? await labelsFor(c.env.DB, flows.rows.map((f) => f.address).filter((x): x is string => !!x)) : new Map<string, Label[]>();
+  return page(
+    c,
+    results[0].name,
+    <EntityPage
+      slug={slug}
+      labels={results}
+      balances={new Map(bals.map((b) => [b.address, b]))}
+      price={price}
+      mwebFlows={flows && (flows.totals.in_n || flows.totals.out_n) ? { flows: flows.rows, totals: flows.totals, labels: flowLabels } : null}
+    />,
+    {
     description: `${COIN.name} addresses labelled ${results[0].name}.`,
   });
 });
@@ -502,6 +665,8 @@ app.post('/admin/run/:job', async (c) => {
   if (job === 'richlist') return c.json(await refreshRichList(c.env));
   if (job === 'enrich') return c.json({ enriched: await enrichAddresses(c.env, Number(c.req.query('n')) || 20) });
   if (job === 'stats') return c.json(await refreshStats(c.env));
+  if (job === 'deep') return c.json(await refreshDeep(c.env, Number(c.req.query('n')) || 6));
+  if (job === 'mweb' && COIN.id === 'ltc') return c.json(await indexMweb(c.env, Number(c.req.query('n')) || 50));
   return c.json({ error: 'unknown job' }, 404);
 });
 
@@ -512,7 +677,7 @@ api.use('*', cors());
 
 api.get('/rich-list', async (c) => {
   const limit = Math.min(1000, Math.max(1, Number(c.req.query('limit')) || 100));
-  const offset = Math.max(0, Number(c.req.query('offset')) || 0);
+  const offset = Math.min(9_999, Math.max(0, Number(c.req.query('offset')) || 0));
   const rows = await richRows(c.env, '', [], limit, offset);
   const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
   const meta = await richMeta(c.env);
@@ -620,11 +785,44 @@ api.get('/tx/:id', async (c) => {
 api.get('/stats', async (c) => {
   const [s, dist] = await Promise.all([
     getStats(c.env, c.executionCtx),
-    c.env.DB.prepare(
-      `SELECT COALESCE(TOTAL(CASE WHEN rank <= 10 THEN balance END),0) AS top10, COALESCE(TOTAL(CASE WHEN rank <= 100 THEN balance END),0) AS top100, COALESCE(TOTAL(balance),0) AS top1000 FROM rich_list`,
-    ).first<{ top10: number; top100: number; top1000: number }>(),
+    c.env.DB.prepare(DIST_SQL).first<Dist>(),
   ]);
   return c.json({ ...s, distribution: dist });
+});
+
+api.get('/mweb', async (c) => {
+  if (COIN.id !== 'ltc') return c.json({ error: 'no MWEB on this chain' }, 404);
+  const t = ts();
+  const [supply, day1, now1] = await Promise.all([mweb.supply(c.executionCtx), mweb.series('1d', c.executionCtx).catch(() => null), mweb.seriesNow('1d', c.executionCtx).catch(() => null)]);
+  const hours = [...(day1?.buckets ?? []), ...(now1 ? [now1] : [])].filter((b) => b.t > t - 86400 - 3600).slice(-24);
+  const d = hours.length ? sumBuckets(hours) : null;
+  return c.json({
+    supply: supply.currentLitoshi / LITOSHI,
+    supply_litoshi: supply.currentLitoshi,
+    last_24h: d && {
+      change: d.delta_litoshi / LITOSHI,
+      pegins: d.pegin_count,
+      pegin_amount: d.pegin_amount / LITOSHI,
+      pegouts: d.pegout_count,
+      pegout_amount: d.pegout_amount / LITOSHI,
+      kernels: d.kernel_count,
+      fees: d.fees_total / LITOSHI,
+    },
+    source: 'litecoinspace.org MWEB indexer',
+  });
+});
+
+api.get('/mweb/flows/:address', async (c) => {
+  if (COIN.id !== 'ltc') return c.json({ error: 'no MWEB on this chain' }, 404);
+  const a = normalizeAddress(c.req.param('address'));
+  if (!isAddress(a)) return c.json({ error: 'invalid address' }, 400);
+  const f = await flowsForAddresses(c.env.DB, [a], Math.min(500, Number(c.req.query('limit')) || 100));
+  return c.json({
+    address: a,
+    pegged_in: { count: f.totals.in_n, amount: f.totals.in_v / LITOSHI },
+    pegged_out_to: { count: f.totals.out_n, amount: f.totals.out_v / LITOSHI },
+    data: f.rows.map((r) => ({ ...r, amount: r.value / LITOSHI })),
+  });
 });
 
 app.route('/api/v1', api);
@@ -637,7 +835,7 @@ app.get('/sitemap.xml', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT address FROM rich_list ORDER BY rank LIMIT 1000').all<{ address: string }>();
   const { results: ents } = await c.env.DB.prepare(`SELECT DISTINCT entity FROM labels WHERE entity IS NOT NULL AND status != 'hidden' AND category != 'cluster' LIMIT 1000`).all<{ entity: string }>();
   const base = c.env.SITE_URL;
-  const urls = ['/', '/rich-list', '/labels', '/blocks', '/api', ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
+  const urls = ['/', '/rich-list', '/labels', '/blocks', '/api', ...(COIN.id === 'ltc' ? ['/mweb', '/mweb/blocks'] : []), ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
   return c.body(
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${base}${u}</loc></url>`).join('')}</urlset>`,
     200,
