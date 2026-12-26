@@ -150,8 +150,40 @@ export async function refreshStats(env: Env): Promise<NetStats> {
   };
   // Blockchair price is a fallback if litecoinspace prices are down
   if (!s.price_usd && bc?.market_price_usd) s.price_usd = bc.market_price_usd;
+  // Blockchair often refuses Cloudflare egress. Supply is deterministic from height;
+  // 24h activity is extrapolated from the latest 15 blocks.
+  if (!bc && s.height) s.supply = supplyAt(s.height);
+  if (!bc) {
+    try {
+      const bl = await chain.blocks();
+      const span = bl[0].timestamp - bl[bl.length - 1].timestamp;
+      if (span > 0) {
+        const perSec = 1 / (span / (bl.length - 1));
+        const blocksDay = Math.min(1000, perSec * 86400);
+        const avgTx = bl.reduce((a, b) => a + b.tx_count, 0) / bl.length;
+        const avgOut = bl.reduce((a, b) => a + (b.extras?.totalOutputAmt ?? 0), 0) / bl.length;
+        s.tx_24h = Math.round(avgTx * blocksDay);
+        s.volume_24h = Math.round(avgOut * blocksDay);
+        s.estimated = true;
+      }
+    } catch {}
+  }
   await kvSet(env.DB, 'stats', s);
   return s;
+}
+
+/** Litecoin issuance: 50 LTC per block, halving every 840,000 blocks (genesis output unspendable). */
+export function supplyAt(height: number): number {
+  let total = 0;
+  let subsidy = 50 * 1e8;
+  let remaining = height + 1; // blocks 0..height
+  while (remaining > 0 && subsidy > 0) {
+    const n = Math.min(remaining, 840_000);
+    total += n * subsidy;
+    remaining -= n;
+    subsidy = Math.floor(subsidy / 2);
+  }
+  return total - 50 * 1e8; // genesis coinbase is unspendable
 }
 
 export async function getStats(env: Env, ctx?: Ctx): Promise<NetStats | null> {

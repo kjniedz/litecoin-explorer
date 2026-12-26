@@ -31,7 +31,7 @@ function StatsStrip(props: { s: NetStats | null }) {
       <Stat label="Block height" value={<a href={`/block/${s.height}`}>{num(s.height)}</a>} sub={`Difficulty ${compactNum(s.difficulty)}`} />
       <Stat label="Hashrate" value={hashrate(s.hashrate)} sub="3 day estimate" />
       <Stat label="Circulating" value={`${compactLtc(s.supply)} LTC`} sub={`of 84M max (${pct((s.supply / (84e6 * LITOSHI)) * 100, 1)})`} />
-      <Stat label="Transactions 24h" value={num(s.tx_24h)} sub={`${compactLtc(s.volume_24h)} LTC moved`} />
+      <Stat label="Transactions 24h" value={(s.estimated ? '~' : '') + num(s.tx_24h)} sub={`${s.estimated ? '~' : ''}${compactLtc(s.volume_24h)} LTC moved${s.estimated ? ' (est.)' : ''}`} />
       <Stat label="Mempool" value={`${num(s.mempool_count)} txs`} sub={bytes(s.mempool_vsize) + ' vsize'} />
     </div>
   );

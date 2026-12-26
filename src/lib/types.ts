@@ -53,6 +53,7 @@ export interface NetStats {
   hodling_addresses: number;
   median_fee_24h: number;
   updated_at: number;
+  estimated?: boolean; // tx_24h / volume_24h extrapolated from recent blocks
 }
 
 export const CATEGORIES: Record<string, string> = {
