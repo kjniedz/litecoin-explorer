@@ -4,7 +4,8 @@ import { cors } from 'hono/cors';
 import type { Child } from 'hono/jsx';
 import type { AppEnv, Env, Label, RichRow } from './lib/types';
 import { CATEGORIES } from './lib/types';
-import { chain, NotFound, type Tx } from './lib/chain';
+import { chain, NotFound, setBlockchairKey, setSoChainKey, type Tx } from './lib/chain';
+import { C as COIN, setCoin } from './lib/coin';
 import { classify, isAddress, isTxid, normalizeAddress } from './lib/address';
 import { getStats, runScheduled, refreshRichList, enrichAddresses, refreshStats } from './lib/jobs';
 import { kvGet } from './lib/kv';
@@ -31,12 +32,23 @@ import {
 const app = new Hono<AppEnv>();
 type C = Context<AppEnv>;
 
+function useEnv(env: Env) {
+  setCoin(env.CHAIN);
+  setSoChainKey(env.SOCHAIN_KEY);
+  setBlockchairKey(env.BLOCKCHAIR_KEY);
+}
+app.use('*', async (c, next) => {
+  useEnv(c.env);
+  await next();
+});
+
 function page(c: C, title: string, body: Child, opts: Partial<PageMeta> = {}, status = 200) {
   const meta: PageMeta = {
     title,
     path: new URL(c.req.url).pathname,
     site: c.env.SITE_NAME,
     siteUrl: c.env.SITE_URL,
+    sister: c.env.SISTER_URL && c.env.SISTER_NAME ? { name: c.env.SISTER_NAME, url: c.env.SISTER_URL } : null,
     ...opts,
   };
   return c.html(<Layout meta={meta}>{body}</Layout>, status as 200);
@@ -66,9 +78,9 @@ function filterSql(f: string): { where: string; binds: unknown[] } {
   const visible = `SELECT address FROM labels WHERE status != 'hidden' AND score > ${HIDE_SCORE}`;
   switch (f) {
     case 'labelled':
-      return { where: `WHERE r.address IN (${visible} AND source != 'bitinfocharts')`, binds: [] };
+      return { where: `WHERE r.address IN (${visible} AND category != 'cluster')`, binds: [] };
     case 'unlabelled':
-      return { where: `WHERE r.address NOT IN (${visible} AND source != 'bitinfocharts')`, binds: [] };
+      return { where: `WHERE r.address NOT IN (${visible} AND category != 'cluster')`, binds: [] };
     case 'dormant':
       return { where: 'WHERE i.last_active IS NOT NULL AND i.last_active < ?', binds: [ts() - 365 * 86400] };
     case 'movers':
@@ -116,9 +128,9 @@ app.get('/', async (c) => {
     richRows(c.env, '', [], 25),
     chain.blocks(undefined, c.executionCtx).catch(() => []),
     c.env.DB.prepare(
-      `SELECT COALESCE(SUM(CASE WHEN rank <= 10 THEN balance END), 0) AS top10,
-              COALESCE(SUM(CASE WHEN rank <= 100 THEN balance END), 0) AS top100,
-              COALESCE(SUM(balance), 0) AS top1000 FROM rich_list`,
+      `SELECT COALESCE(TOTAL(CASE WHEN rank <= 10 THEN balance END), 0) AS top10,
+              COALESCE(TOTAL(CASE WHEN rank <= 100 THEN balance END), 0) AS top100,
+              COALESCE(TOTAL(balance), 0) AS top1000 FROM rich_list`,
     ).first<{ top10: number; top100: number; top1000: number }>(),
     c.env.DB.prepare(`SELECT * FROM labels WHERE source IN ('community','admin') AND status != 'hidden' AND score > ? ORDER BY created_at DESC LIMIT 8`)
       .bind(HIDE_SCORE)
@@ -130,7 +142,7 @@ app.get('/', async (c) => {
     c,
     c.env.SITE_NAME,
     <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? { top10: 0, top100: 0, top1000: 0 }} recentLabels={recent.results} meta={meta} />,
-    { description: 'Top 1,000 richest Litecoin addresses with owner labels, balance changes and a transaction explorer.' },
+    { description: `Top 1,000 richest ${COIN.name} addresses with owner labels, balance changes and a transaction explorer.` },
   );
 });
 
@@ -147,8 +159,8 @@ app.get('/rich-list', async (c) => {
     getStats(c.env, c.executionCtx),
     richMeta(c.env),
     c.env.DB.prepare(
-      `SELECT l.category, COUNT(DISTINCT r.address) AS n, SUM(r.balance) AS bal FROM rich_list r
-       JOIN (SELECT address, category FROM labels WHERE status != 'hidden' AND score > ? AND source != 'bitinfocharts' GROUP BY address) l ON l.address = r.address
+      `SELECT l.category, COUNT(DISTINCT r.address) AS n, TOTAL(r.balance) AS bal FROM rich_list r
+       JOIN (SELECT address, category FROM labels WHERE status != 'hidden' AND score > ? AND category != 'cluster' GROUP BY address) l ON l.address = r.address
        GROUP BY l.category ORDER BY bal DESC`,
     )
       .bind(HIDE_SCORE)
@@ -158,9 +170,9 @@ app.get('/rich-list', async (c) => {
   const pages = Math.max(1, Math.ceil((total?.n ?? 0) / 100));
   return page(
     c,
-    'Top 1,000 richest Litecoin addresses',
+    `Top 1,000 richest ${COIN.name} addresses`,
     <RichListPage rows={rows} labels={labels} stats={stats} page={pageNo} pages={pages} filter={filter} total={total?.n ?? 0} meta={meta} byCategory={byCat.results} />,
-    { description: 'Litecoin rich list: the 1,000 largest LTC addresses ranked by balance, with owner labels and 24h, 7d and 30d changes.' },
+    { description: `${COIN.name} rich list: the 1,000 largest ${COIN.ticker} addresses ranked by balance, with owner labels and 24h, 7d and 30d changes.` },
   );
 });
 
@@ -169,30 +181,32 @@ app.get('/rich-list.csv', async (c) => {
   const rows = await richRows(c.env, where, binds, 1000, 0);
   const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
   const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
-  const lines = ['rank,address,balance_ltc,label,category,tx_count,last_active'];
+  const lines = [`rank,address,balance_${COIN.id},label,category,tx_count,last_active`];
   for (const r of rows) {
     const l = labels.get(r.address)?.[0];
     lines.push([r.rank, r.address, (r.balance / LITOSHI).toFixed(8), esc(l?.name ?? ''), l?.category ?? '', r.tx_count ?? '', r.last_active ? new Date(r.last_active * 1000).toISOString() : ''].join(','));
   }
-  return c.body(lines.join('\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="litecoin-rich-list.csv"' });
+  return c.body(lines.join('\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${COIN.slug}-rich-list.csv"` });
 });
 
 app.get('/address/:addr', async (c) => {
   const a = normalizeAddress(c.req.param('addr'));
   if (classify(a) === 'mweb') return page(c, 'MWEB address', <MessagePage title="MWEB address" body="MWEB (MimbleWimble Extension Block) addresses are private: balances and history are not visible on chain." />, {}, 200);
-  if (!isAddress(a)) return page(c, 'Not found', <MessagePage title="Not a Litecoin address" body={`"${a}" does not look like a Litecoin address.`} />, { noindex: true }, 404);
+  if (!isAddress(a)) return page(c, 'Not found', <MessagePage title={`Not a ${COIN.name} address`} body={`"${a}" does not look like a ${COIN.name} address.`} />, { noindex: true }, 404);
   if (a !== c.req.param('addr')) return c.redirect(`/address/${a}`, 301);
   const after = c.req.query('after');
   try {
-    const [stats, txs, tip, price, labels, rankRow, info] = await Promise.all([
+    const [stats, txPage, tip, price, labels, rankRow, info] = await Promise.all([
       chain.address(a, c.executionCtx),
-      after && isTxid(after) ? chain.addressTxsAfter(a, after, c.executionCtx) : chain.addressTxs(a, c.executionCtx),
+      chain.addressTxs(a, after && /^([0-9a-f]{64}|\d{1,6})$/.test(after) ? after : undefined, c.executionCtx),
       chain.tipHeight(c.executionCtx).catch(() => 0),
       chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0),
       allLabelsForAddress(c.env.DB, a),
       c.env.DB.prepare('SELECT rank FROM rich_list WHERE address = ?').bind(a).first<{ rank: number }>(),
       c.env.DB.prepare('SELECT tx_count, last_active, first_seen FROM address_info WHERE address = ?').bind(a).first<{ tx_count: number; last_active: number; first_seen: number }>(),
     ]);
+    const txs = txPage.txs;
+    if (!stats.chain_stats.tx_count && info?.tx_count) stats.chain_stats.tx_count = info.tx_count;
     const voter = await clientHash(c.req.raw, c.env);
     const visible = labels.filter((l) => l.score > HIDE_SCORE);
     const [ioLabels, votes] = await Promise.all([labelsFor(c.env.DB, ioAddresses(txs)), myVotes(c.env.DB, voter, visible.map((l) => l.id))]);
@@ -215,11 +229,10 @@ app.get('/address/:addr', async (c) => {
       if (history.length) history.push([ts(), (stats.chain_stats.funded_txo_sum - stats.chain_stats.spent_txo_sum) / LITOSHI]);
     }
     const confirmed = txs.filter((t) => t.status.confirmed);
-    const more = after ? txs.length >= 25 : confirmed.length >= 25 && stats.chain_stats.tx_count > confirmed.length;
-    const nextCursor = more && confirmed.length ? confirmed[confirmed.length - 1].txid : null;
+    const nextCursor = txPage.next && (after || stats.chain_stats.tx_count > confirmed.length) ? txPage.next : null;
 
     // Same BitInfoCharts cluster
-    const clusters = labels.filter((l) => l.source === 'bitinfocharts' && l.entity).map((l) => l.entity!);
+    const clusters = labels.filter((l) => l.category === 'cluster' && l.entity).map((l) => l.entity!);
     let related: { address: string; balance: number | null }[] = [];
     if (clusters.length) {
       const { results } = await c.env.DB.prepare(
@@ -232,7 +245,7 @@ app.get('/address/:addr', async (c) => {
     const top = visible[0]?.name;
     return page(
       c,
-      top ? `${top} (${a.slice(0, 10)}…)` : `Litecoin address ${a}`,
+      top ? `${top} (${a.slice(0, 10)}…)` : `${COIN.name} address ${a}`,
       <AddressPage
         address={a}
         stats={stats}
@@ -250,7 +263,7 @@ app.get('/address/:addr', async (c) => {
         turnstileKey={c.env.TURNSTILE_SITE_KEY}
         related={related}
       />,
-      { description: `Litecoin address ${a}${top ? ` labelled ${top}` : ''}: balance, labels and transaction history.`, noindex: !!after },
+      { description: `${COIN.name} address ${a}${top ? ` labelled ${top}` : ''}: balance, labels and transaction history.`, noindex: !!after },
     );
   } catch (e) {
     if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Address not found" body="The chain API did not recognise this address. Check the checksum." />, { noindex: true }, 404);
@@ -264,7 +277,7 @@ app.get('/tx/:id', async (c) => {
   try {
     const [tx, tip, price] = await Promise.all([chain.tx(id, c.executionCtx), chain.tipHeight(c.executionCtx).catch(() => 0), chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0)]);
     const labels = await labelsFor(c.env.DB, ioAddresses([tx]));
-    return page(c, `Transaction ${id.slice(0, 12)}…`, <TxPage tx={tx} labels={labels} tip={tip} price={price} />, { description: `Litecoin transaction ${id}` });
+    return page(c, `Transaction ${id.slice(0, 12)}…`, <TxPage tx={tx} labels={labels} tip={tip} price={price} />, { description: `${COIN.name} transaction ${id}` });
   } catch (e) {
     if (e instanceof NotFound) {
       // maybe it is a block hash
@@ -272,7 +285,7 @@ app.get('/tx/:id', async (c) => {
         await chain.block(id, c.executionCtx);
         return c.redirect(`/block/${id}`);
       } catch {}
-      return page(c, 'Not found', <MessagePage title="Transaction not found" body="No transaction with this id on Litecoin mainnet." />, { noindex: true }, 404);
+      return page(c, 'Not found', <MessagePage title="Transaction not found" body={`No transaction with this id on ${COIN.name} mainnet.`} />, { noindex: true }, 404);
     }
     throw e;
   }
@@ -281,16 +294,16 @@ app.get('/tx/:id', async (c) => {
 app.get('/block/:id', async (c) => {
   const id = c.req.param('id');
   try {
-    const hash = /^\d+$/.test(id) ? await chain.blockHash(Number(id), c.executionCtx) : id.toLowerCase();
-    const start = Math.max(0, Math.floor((Number(c.req.query('start')) || 0) / 25) * 25);
-    const [block, txs, tip, price] = await Promise.all([
-      chain.block(hash, c.executionCtx),
-      chain.blockTxs(hash, start, c.executionCtx),
+    const ps = chain.blockPageSize;
+    const start = Math.max(0, Math.floor((Number(c.req.query('start')) || 0) / ps) * ps);
+    const block = await chain.block(/^\d+$/.test(id) ? id : id.toLowerCase(), c.executionCtx);
+    const [txs, tip, price] = await Promise.all([
+      chain.blockTxs(block.id, start, c.executionCtx),
       chain.tipHeight(c.executionCtx).catch(() => 0),
       chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0),
     ]);
     const labels = await labelsFor(c.env.DB, ioAddresses(txs));
-    return page(c, `Block ${block.height}`, <BlockPage block={block} txs={txs} labels={labels} tip={tip} price={price} start={start} />, { description: `Litecoin block ${block.height}` });
+    return page(c, `Block ${block.height}`, <BlockPage block={block} txs={txs} labels={labels} tip={tip} price={price} start={start} pageSize={ps} />, { description: `${COIN.name} block ${block.height}` });
   } catch (e) {
     if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Block not found" body="No block with this height or hash." />, { noindex: true }, 404);
     throw e;
@@ -301,14 +314,14 @@ app.get('/blocks', async (c) => {
   const fromQ = c.req.query('from');
   const from = fromQ && /^\d+$/.test(fromQ) ? Number(fromQ) : null;
   const blocks = await chain.blocks(from ?? undefined, c.executionCtx);
-  return page(c, 'Latest Litecoin blocks', <BlocksPage blocks={blocks} from={from} />);
+  return page(c, `Latest ${COIN.name} blocks`, <BlocksPage blocks={blocks} from={from} />);
 });
 
 app.get('/mempool', async (c) => {
   const [mp, recent, fees] = await Promise.all([chain.mempool(c.executionCtx), chain.mempoolRecent(c.executionCtx), chain.fees(c.executionCtx).catch(() => null)]);
   const seen = new Set<string>();
   const uniq = recent.filter((r) => (seen.has(r.txid) ? false : (seen.add(r.txid), true)));
-  return page(c, 'Litecoin mempool', <MempoolPage mp={mp} recent={uniq} fees={fees} />);
+  return page(c, `${COIN.name} mempool`, <MempoolPage mp={mp} recent={uniq} fees={fees} />);
 });
 
 app.get('/search', async (c) => {
@@ -349,22 +362,22 @@ app.get('/labels', async (c) => {
     tab === 'entities'
       ? c.env.DB.prepare(
           `SELECT l.entity, MIN(l.name) AS name, MIN(l.category) AS category, COUNT(DISTINCT l.address) AS n,
-             COALESCE(SUM(r.balance), 0) AS bal, MAX(l.status = 'verified') AS verified
+             COALESCE(TOTAL(r.balance), 0) AS bal, MAX(l.status = 'verified') AS verified
            FROM labels l LEFT JOIN rich_list r ON r.address = l.address
-           WHERE ${where} AND l.entity IS NOT NULL ${cat ? '' : "AND l.source != 'bitinfocharts'"}
+           WHERE ${where} AND l.entity IS NOT NULL ${cat ? '' : "AND l.category != 'cluster'"}
            GROUP BY l.entity ORDER BY verified DESC, bal DESC, n DESC LIMIT 300`,
         )
           .bind(...binds)
           .all<{ entity: string; name: string; category: string; n: number; bal: number; verified: number }>()
       : Promise.resolve({ results: [] }),
     tab === 'recent'
-      ? c.env.DB.prepare(`SELECT l.* FROM labels l WHERE ${where} AND l.source != 'bitinfocharts' ORDER BY l.created_at DESC LIMIT 200`)
+      ? c.env.DB.prepare(`SELECT l.* FROM labels l WHERE ${where} AND l.category != 'cluster' ORDER BY l.created_at DESC LIMIT 200`)
           .bind(...binds)
           .all<Label>()
       : Promise.resolve({ results: [] as Label[] }),
     c.env.DB.prepare(
       `SELECT COUNT(*) AS labels, COUNT(DISTINCT address) AS addresses, COUNT(DISTINCT entity) AS entities,
-         SUM(source = 'community') AS community FROM labels WHERE status != 'hidden'`,
+         COALESCE(SUM(source = 'community'), 0) AS community FROM labels WHERE status != 'hidden'`,
     ).first<{ labels: number; addresses: number; entities: number; community: number }>(),
   ]);
   // Show clusters on the entity tab too when nothing else exists yet
@@ -372,16 +385,16 @@ app.get('/labels', async (c) => {
   if (tab === 'entities' && !ents.length && !q && !cat) {
     ents = (
       await c.env.DB.prepare(
-        `SELECT l.entity, MIN(l.name) AS name, MIN(l.category) AS category, COUNT(DISTINCT l.address) AS n, COALESCE(SUM(r.balance),0) AS bal, 0 AS verified
+        `SELECT l.entity, MIN(l.name) AS name, MIN(l.category) AS category, COUNT(DISTINCT l.address) AS n, COALESCE(TOTAL(r.balance),0) AS bal, 0 AS verified
          FROM labels l LEFT JOIN rich_list r ON r.address = l.address WHERE l.status != 'hidden' GROUP BY l.entity ORDER BY bal DESC LIMIT 300`,
       ).all<{ entity: string; name: string; category: string; n: number; bal: number; verified: number }>()
     ).results;
   }
   return page(
     c,
-    'Litecoin address registry',
+    `${COIN.name} address registry`,
     <LabelsPage tab={tab} entities={ents} recent={recent.results} q={q} cat={cat} totals={totals ?? { labels: 0, addresses: 0, entities: 0, community: 0 }} />,
-    { description: 'Open registry of Litecoin address labels: exchanges, custodians, funds, miners and whales. Community maintained, free API.' },
+    { description: `Open registry of ${COIN.name} address labels: exchanges, custodians, funds, miners and whales. Community maintained, free API.` },
   );
 });
 
@@ -445,7 +458,7 @@ app.get('/entity/:slug', async (c) => {
     .all<{ address: string; balance: number; rank: number }>();
   const price = await chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0);
   return page(c, results[0].name, <EntityPage slug={slug} labels={results} balances={new Map(bals.map((b) => [b.address, b]))} price={price} />, {
-    description: `Litecoin addresses labelled ${results[0].name}.`,
+    description: `${COIN.name} addresses labelled ${results[0].name}.`,
   });
 });
 
@@ -510,7 +523,7 @@ api.get('/rich-list', async (c) => {
       rank: r.rank,
       address: r.address,
       balance: r.balance / LITOSHI,
-      balance_litoshi: r.balance,
+      [COIN.id === 'doge' ? 'balance_koinu' : 'balance_litoshi']: r.balance,
       change_24h: r.d1 === null ? null : (r.balance - r.d1) / LITOSHI,
       change_7d: r.d7 === null ? null : (r.balance - r.d7) / LITOSHI,
       tx_count: r.tx_count,
@@ -572,7 +585,7 @@ api.get('/address/:address', async (c) => {
     return c.json({
       address: a,
       balance: bal / LITOSHI,
-      balance_litoshi: bal,
+      [COIN.id === 'doge' ? 'balance_koinu' : 'balance_litoshi']: bal,
       received: st.chain_stats.funded_txo_sum / LITOSHI,
       sent: st.chain_stats.spent_txo_sum / LITOSHI,
       tx_count: st.chain_stats.tx_count,
@@ -608,7 +621,7 @@ api.get('/stats', async (c) => {
   const [s, dist] = await Promise.all([
     getStats(c.env, c.executionCtx),
     c.env.DB.prepare(
-      `SELECT COALESCE(SUM(CASE WHEN rank <= 10 THEN balance END),0) AS top10, COALESCE(SUM(CASE WHEN rank <= 100 THEN balance END),0) AS top100, COALESCE(SUM(balance),0) AS top1000 FROM rich_list`,
+      `SELECT COALESCE(TOTAL(CASE WHEN rank <= 10 THEN balance END),0) AS top10, COALESCE(TOTAL(CASE WHEN rank <= 100 THEN balance END),0) AS top100, COALESCE(TOTAL(balance),0) AS top1000 FROM rich_list`,
     ).first<{ top10: number; top100: number; top1000: number }>(),
   ]);
   return c.json({ ...s, distribution: dist });
@@ -616,13 +629,13 @@ api.get('/stats', async (c) => {
 
 app.route('/api/v1', api);
 
-app.get('/api', (c) => page(c, 'API', <ApiPage base={c.env.SITE_URL} />, { description: 'Free JSON API for the Litecoin rich list and address label registry.' }));
+app.get('/api', (c) => page(c, 'API', <ApiPage base={c.env.SITE_URL} />, { description: `Free JSON API for the ${COIN.name} rich list and address label registry.` }));
 
 app.get('/robots.txt', (c) => c.text(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /search\nSitemap: ${c.env.SITE_URL}/sitemap.xml\n`));
 
 app.get('/sitemap.xml', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT address FROM rich_list ORDER BY rank LIMIT 1000').all<{ address: string }>();
-  const { results: ents } = await c.env.DB.prepare(`SELECT DISTINCT entity FROM labels WHERE entity IS NOT NULL AND status != 'hidden' AND source != 'bitinfocharts' LIMIT 1000`).all<{ entity: string }>();
+  const { results: ents } = await c.env.DB.prepare(`SELECT DISTINCT entity FROM labels WHERE entity IS NOT NULL AND status != 'hidden' AND category != 'cluster' LIMIT 1000`).all<{ entity: string }>();
   const base = c.env.SITE_URL;
   const urls = ['/', '/rich-list', '/labels', '/blocks', '/api', ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
   return c.body(
@@ -643,6 +656,7 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    useEnv(env);
     ctx.waitUntil(runScheduled(env, event.cron));
   },
 } satisfies ExportedHandler<Env>;

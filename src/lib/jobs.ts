@@ -2,18 +2,56 @@ import type { Env, NetStats } from './types';
 import { chain, type Ctx } from './chain';
 import { kvGet, kvSet } from './kv';
 import { day } from './format';
+import { C } from './coin';
 
-const UA = { 'user-agent': 'litecoin-explorer/1.0', accept: 'application/json' };
+const UA = { 'user-agent': 'scrypt-explorer/1.0', accept: 'application/json' };
 const now = () => Math.floor(Date.now() / 1000);
 
 // ---------- rich list ----------
 
+type RichIn = { address: string; balance: number; d24?: number; d7?: number; info?: { tx_count: number; received: number; sent: number; first_seen: number | null; last_active: number | null } };
+const SO = 'https://sochain.com/api/v3';
+const soHeaders = (env: Env) => ({ ...UA, ...(env.SOCHAIN_KEY ? { 'API-KEY': env.SOCHAIN_KEY } : {}) });
+const coins = (v: string | null | undefined) => {
+  if (!v) return 0;
+  const [w, f = ''] = v.split('.');
+  return Number(w) * 1e8 + Number(f.padEnd(8, '0').slice(0, 8));
+};
+
+const signedCoins = (v: string) => (v.startsWith('-') ? -coins(v.slice(1)) : coins(v));
+
+/** SoChain v3 rich list: top 1,000 with tx counts and first/last activity. */
+async function fromSoChainApi(env: Env, pages: number): Promise<RichIn[]> {
+  const out: RichIn[] = [];
+  for (let p = 1; p <= pages; p++) {
+    const res = await fetch(`${SO}/rich_list/${C.sochain}?page=${p}&page_size=100`, { headers: soHeaders(env) });
+    if (!res.ok) throw new Error(`sochain rich_list ${res.status} at page ${p}`);
+    const j = (await res.json()) as {
+      data: {
+        supply: string;
+        rows: { address: string; balance: string; delta_24h?: string; delta_7d?: string; tx_count: number; received: string; sent: string; first_seen: { time: number } | null; last_seen: { time: number } | null }[];
+      };
+    };
+    if (p === 1 && j.data.supply) await kvSet(env.DB, 'supply', coins(j.data.supply));
+    if (!j.data.rows?.length) break;
+    for (const r of j.data.rows)
+      out.push({
+        address: r.address,
+        balance: coins(r.balance),
+        d24: r.delta_24h ? signedCoins(r.delta_24h) : undefined,
+        d7: r.delta_7d ? signedCoins(r.delta_7d) : undefined,
+        info: { tx_count: r.tx_count, received: coins(r.received), sent: coins(r.sent), first_seen: r.first_seen?.time ?? null, last_active: r.last_seen?.time ?? null },
+      });
+  }
+  return out;
+}
+
 /** Blockchair: addresses sorted by balance desc, 100 per page. */
-async function fromBlockchair(env: Env, pages: number): Promise<{ address: string; balance: number }[]> {
-  const out: { address: string; balance: number }[] = [];
+async function fromBlockchair(env: Env, pages: number): Promise<RichIn[]> {
+  const out: RichIn[] = [];
   for (let p = 0; p < pages; p++) {
     const key = env.BLOCKCHAIR_KEY ? `&key=${env.BLOCKCHAIR_KEY}` : '';
-    const res = await fetch(`https://api.blockchair.com/litecoin/addresses?limit=100&offset=${p * 100}${key}`, { headers: UA });
+    const res = await fetch(`https://api.blockchair.com/${C.slug}/addresses?limit=100&offset=${p * 100}${key}`, { headers: UA });
     if (!res.ok) throw new Error(`blockchair ${res.status} at page ${p}`);
     const j = (await res.json()) as { data: { address: string; balance: number }[] };
     if (!j.data?.length) break;
@@ -22,21 +60,21 @@ async function fromBlockchair(env: Env, pages: number): Promise<{ address: strin
   return out;
 }
 
-/** Fallback: SoChain's server-rendered rich list (top 100 per page). */
-async function fromSoChain(pages: number): Promise<{ address: string; balance: number }[]> {
-  const out: { address: string; balance: number }[] = [];
+/** Last resort: SoChain's server-rendered rich list (top 100 per page). */
+async function fromSoChainHtml(pages: number): Promise<RichIn[]> {
+  const out: RichIn[] = [];
+  const net = C.sochain.toLowerCase();
   for (let p = 1; p <= pages; p++) {
-    const res = await fetch(`https://sochain.com/ltc/rich-list${p > 1 ? `?page=${p}` : ''}`, {
-      headers: { 'user-agent': 'Mozilla/5.0 (compatible; litecoin-explorer/1.0)' },
+    const res = await fetch(`https://sochain.com/${net}/rich-list${p > 1 ? `?page=${p}` : ''}`, {
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; scrypt-explorer/1.0)' },
     });
     if (!res.ok) break;
     const html = await res.text();
-    const re = /href="\/ltc\/address\/([A-Za-z0-9]+)"[^>]*>[^<]*<\/a><\/td>\s*<td class="b r">([\d,]+(?:\.\d+)?)/g;
+    const re = new RegExp(`href="/${net}/address/([A-Za-z0-9]+)"[^>]*>[^<]*</a></td>\\s*<td class="b r">([\\d,]+(?:\\.\\d+)?)`, 'g');
     let m: RegExpExecArray | null;
     let n = 0;
     while ((m = re.exec(html))) {
-      const [whole, frac = ''] = m[2].replace(/,/g, '').split('.');
-      out.push({ address: m[1], balance: Number(whole) * 1e8 + Number(frac.padEnd(8, '0').slice(0, 8)) });
+      out.push({ address: m[1], balance: coins(m[2].replace(/,/g, '')) });
       n++;
     }
     if (!n) break;
@@ -45,16 +83,22 @@ async function fromSoChain(pages: number): Promise<{ address: string; balance: n
 }
 
 export async function refreshRichList(env: Env): Promise<{ count: number; source: string }> {
-  let rows: { address: string; balance: number }[] = [];
-  let source = 'blockchair';
-  try {
-    rows = await fromBlockchair(env, 10);
-  } catch (e) {
-    console.warn('blockchair failed', String(e));
-  }
-  if (rows.length < 100) {
-    source = 'sochain';
-    rows = await fromSoChain(10);
+  let rows: RichIn[] = [];
+  let source = 'sochain-api';
+  const attempts: [string, () => Promise<RichIn[]>][] = [
+    ['sochain-api', () => fromSoChainApi(env, 10)],
+    ['blockchair', () => fromBlockchair(env, 10)],
+    ['sochain', () => fromSoChainHtml(10)],
+  ];
+  for (const [name, fn] of attempts) {
+    try {
+      rows = await fn();
+    } catch (e) {
+      console.warn(name, 'failed', String(e));
+      rows = [];
+    }
+    source = name;
+    if (rows.length >= 100) break;
   }
   if (rows.length < 50) throw new Error(`rich list refresh got only ${rows.length} rows`);
 
@@ -72,9 +116,23 @@ export async function refreshRichList(env: Env): Promise<{ count: number; source
   const daily = env.DB.prepare(
     'INSERT INTO rich_daily (day, address, rank, balance) VALUES (?, ?, ?, ?) ON CONFLICT(day, address) DO UPDATE SET rank = excluded.rank, balance = excluded.balance',
   );
+  const info = env.DB.prepare(
+    `INSERT INTO address_info (address, tx_count, received, sent, first_seen, last_active, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(address) DO UPDATE SET tx_count = excluded.tx_count, received = excluded.received, sent = excluded.sent,
+       first_seen = COALESCE(excluded.first_seen, address_info.first_seen), last_active = excluded.last_active, updated_at = excluded.updated_at`,
+  );
+  // Backfill yesterday / last week from the source's own 24h and 7d deltas so changes show
+  // from the first day; real daily snapshots win once they exist (rank 0 = not observed).
+  const back = env.DB.prepare('INSERT INTO rich_daily (day, address, rank, balance) VALUES (?, ?, 0, ?) ON CONFLICT(day, address) DO NOTHING');
+  const yday = day(t - 86400);
+  const wk = day(t - 7 * 86400);
   rows.forEach((r, i) => {
+    if (r.d24 !== undefined) stmts.push(back.bind(yday, r.address, r.balance - r.d24));
+    if (r.d7 !== undefined) stmts.push(back.bind(wk, r.address, r.balance - r.d7));
     stmts.push(ins.bind(i + 1, r.address, r.balance, t));
     stmts.push(daily.bind(today, r.address, i + 1, r.balance));
+    if (r.info) stmts.push(info.bind(r.address, r.info.tx_count, r.info.received, r.info.sent, r.info.first_seen, r.info.last_active, t));
   });
   // D1 batch limit is generous but keep chunks reasonable
   for (let i = 0; i < stmts.length; i += 400) await env.DB.batch(stmts.slice(i, i + 400));
@@ -84,19 +142,19 @@ export async function refreshRichList(env: Env): Promise<{ count: number; source
 
 // ---------- address enrichment ----------
 
-/** Fill address_info for rich-list addresses, oldest-updated first. */
+/** Fill address_info for rich-list addresses the rich list source did not cover. */
 export async function enrichAddresses(env: Env, limit = 20): Promise<number> {
   const { results } = await env.DB.prepare(
     `SELECT r.address FROM rich_list r LEFT JOIN address_info i ON i.address = r.address
-     ORDER BY COALESCE(i.updated_at, 0) ASC, r.rank ASC LIMIT ?`,
+     WHERE i.address IS NULL OR i.updated_at < ? ORDER BY r.rank ASC LIMIT ?`,
   )
-    .bind(limit)
+    .bind(now() - 86400, limit)
     .all<{ address: string }>();
   let n = 0;
   for (const { address } of results) {
     try {
-      const [st, txs] = await Promise.all([chain.address(address), chain.addressTxs(address)]);
-      const confirmed = txs.filter((t) => t.status.confirmed);
+      const [st, page] = await Promise.all([chain.address(address), chain.addressTxs(address, undefined)]);
+      const confirmed = page.txs.filter((t) => t.status.confirmed);
       const last = confirmed[0]?.status.block_time ?? null;
       // first_seen is only exact when the whole history fits in one page
       const first = st.chain_stats.tx_count <= confirmed.length ? confirmed[confirmed.length - 1]?.status.block_time ?? null : null;
@@ -126,7 +184,7 @@ export async function refreshStats(env: Env): Promise<NetStats> {
   const bcPrev = await kvGet<Record<string, any>>(env.DB, 'blockchair:stats');
   if (!bcPrev || now() - bcPrev.updated_at > 1800) {
     try {
-      const res = await fetch('https://api.blockchair.com/litecoin/stats', { headers: UA });
+      const res = await fetch(`https://api.blockchair.com/${C.slug}/stats`, { headers: UA });
       if (res.ok) {
         bc = ((await res.json()) as { data: Record<string, any> }).data;
         await kvSet(env.DB, 'blockchair:stats', bc);
@@ -150,20 +208,37 @@ export async function refreshStats(env: Env): Promise<NetStats> {
   };
   // Blockchair price is a fallback if litecoinspace prices are down
   if (!s.price_usd && bc?.market_price_usd) s.price_usd = bc.market_price_usd;
-  // Blockchair often refuses Cloudflare egress. Supply is deterministic from height;
-  // 24h activity is extrapolated from the latest 15 blocks.
-  if (!bc && s.height) s.supply = supplyAt(s.height);
+  // Blockchair often refuses Cloudflare egress. Supply comes from the SoChain rich list (or,
+  // for Litecoin, the halving schedule); 24h tx count from SoChain's hourly chart; 24h volume
+  // is extrapolated from recent blocks when the source exposes block output totals.
+  const soSupply = (await kvGet<number>(env.DB, 'supply'))?.v;
+  if (soSupply) s.supply = soSupply;
+  else if (!bc && s.height && C.id === 'ltc') s.supply = supplyAt(s.height);
   if (!bc) {
+    let exactTx = false;
+    try {
+      const t = now();
+      const res = await fetch(`https://sochain.com/api/v3/charts/${C.sochain}/tx_count/hour?from=${t - 86400}&to=${t}`, { headers: soHeaders(env) });
+      if (res.ok) {
+        const pts = ((await res.json()) as { data: { points: { v: number }[] } }).data.points.slice(-24);
+        if (pts.length >= 20) {
+          s.tx_24h = pts.reduce((a, p) => a + p.v, 0);
+          exactTx = true;
+        }
+      }
+    } catch {}
     try {
       const bl = await chain.blocks();
       const span = bl[0].timestamp - bl[bl.length - 1].timestamp;
       if (span > 0) {
-        const perSec = 1 / (span / (bl.length - 1));
-        const blocksDay = Math.min(1000, perSec * 86400);
+        const blocksDay = Math.min(86400 / C.blockSeconds * 2, 86400 / (span / (bl.length - 1)));
         const avgTx = bl.reduce((a, b) => a + b.tx_count, 0) / bl.length;
         const avgOut = bl.reduce((a, b) => a + (b.extras?.totalOutputAmt ?? 0), 0) / bl.length;
-        s.tx_24h = Math.round(avgTx * blocksDay);
-        s.volume_24h = Math.round(avgOut * blocksDay);
+        if (!exactTx) {
+          s.tx_24h = Math.round(avgTx * blocksDay);
+          s.tx_estimated = true;
+        }
+        s.volume_24h = avgOut ? Math.round(avgOut * blocksDay) : 0;
         s.estimated = true;
       }
     } catch {}
@@ -188,7 +263,7 @@ export function supplyAt(height: number): number {
 
 export async function getStats(env: Env, ctx?: Ctx): Promise<NetStats | null> {
   const r = await kvGet<NetStats>(env.DB, 'stats');
-  if (r && now() - r.updated_at < 120) return r.v;
+  if (r && now() - r.updated_at < (C.id === 'ltc' ? 120 : 900)) return r.v;
   // Stale or missing: refresh in the background, serve what we have.
   if (r) {
     ctx?.waitUntil(refreshStats(env).catch(() => {}));
@@ -212,7 +287,9 @@ export async function runScheduled(env: Env, cron: string): Promise<void> {
     }
   }
   if (cron === '*/5 * * * *') {
-    await refreshStats(env).catch((e) => console.error('stats failed', String(e)));
-    console.log('enriched', await enrichAddresses(env, 20));
+    // SoChain's keyless quota is 2,500 calls a day per IP: Dogecoin refreshes less often.
+    const minute = new Date().getUTCMinutes();
+    if (C.id === 'ltc' || env.SOCHAIN_KEY || minute % 15 < 5) await refreshStats(env).catch((e) => console.error('stats failed', String(e)));
+    console.log('enriched', await enrichAddresses(env, C.id === 'ltc' ? 20 : 3));
   }
 }

@@ -10,13 +10,16 @@ export function ltcParts(lit: number): [string, string] {
   const neg = lit < 0;
   const abs = Math.abs(lit);
   const whole = Math.floor(abs / LITOSHI);
-  const frac = String(abs % LITOSHI).padStart(8, '0').replace(/0+$/, '');
+  // Above 2^53 base units (huge Dogecoin balances) the last digits are not exact: drop them.
+  const exact = abs >= 2 ** 53 ? Math.max(0, 7 - Math.ceil(Math.log10(abs / 2 ** 53))) : 8;
+  const frac = String(abs % LITOSHI).padStart(8, '0').slice(0, exact).replace(/0+$/, '');
   return [(neg ? '-' : '') + whole.toLocaleString('en-US'), frac ? '.' + frac : ''];
 }
 
 export function compactLtc(lit: number): string {
   const v = lit / LITOSHI;
   const a = Math.abs(v);
+  if (a >= 1e9) return (v / 1e9).toFixed(2) + 'B';
   if (a >= 1e6) return (v / 1e6).toFixed(2) + 'M';
   if (a >= 1e3) return (v / 1e3).toFixed(1) + 'K';
   if (a >= 1) return v.toFixed(2);

@@ -1,4 +1,5 @@
 import type { Child } from 'hono/jsx';
+import { C } from '../lib/coin';
 import type { Label } from '../lib/types';
 import { CATEGORIES } from '../lib/types';
 import { ltcParts, usd, shortHash, ago, date, LITOSHI } from '../lib/format';
@@ -13,7 +14,7 @@ export function Amount(props: { lit: number; unit?: boolean; signed?: boolean; c
       {sign}
       {w}
       <span class="frac">{f}</span>
-      {props.unit === false ? null : <span class="unit"> LTC</span>}
+      {props.unit === false ? null : <span class="unit"> {C.ticker}</span>}
     </span>
   );
 }
@@ -124,6 +125,7 @@ export function Delta(props: { now: number; then: number | null; price?: number 
   if (props.then === null || props.then === undefined) return <span class="muted">-</span>;
   const d = props.now - props.then;
   if (d === 0) return <span class="muted">0</span>;
+  if (Math.abs(d) < LITOSHI / 100) return <span class="muted" title={`${d > 0 ? '+' : ''}${(d / LITOSHI).toFixed(8)}`}>~0</span>;
   return (
     <span class={d > 0 ? 'pos' : 'neg'} title={props.price ? usd((d / LITOSHI) * props.price) : undefined}>
       {d > 0 ? '+' : ''}
@@ -242,7 +244,7 @@ export function TxFlow(props: { tx: Tx; labels: Map<string, Label[]>; self?: str
         </ul>
       </div>
       <footer class="tx-f muted">
-        {cb ? null : <>Fee <Amount lit={tx.fee} /> · {(tx.fee / (tx.weight / 4)).toFixed(1)} lit/vB · </>}
+        {cb ? null : <>Fee <Amount lit={tx.fee} /> · {(tx.fee / (tx.weight / 4)).toFixed(1)} {C.small}/vB · </>}
         {tx.status.confirmed ? `${conf.toLocaleString('en-US')} confirmations` : 'in mempool'}
       </footer>
     </article>

@@ -20,7 +20,34 @@
     "crons": ["*/5 * * * *", "7 * * * *"]
   },
   "vars": {
+    "CHAIN": "ltc",
     "SITE_NAME": "Litecoin Explorer",
-    "SITE_URL": "https://litecoin-explorer.kyleniedz99.workers.dev"
+    "SITE_URL": "https://litecoin-explorer.kyleniedz99.workers.dev",
+    "SISTER_NAME": "Dogecoin",
+    "SISTER_URL": "https://dogecoin-explorer.kyleniedz99.workers.dev"
+  },
+  "env": {
+    // Same code, Dogecoin data (SoChain v3), its own D1. Deploy: npm run deploy:doge
+    "dogecoin": {
+      "name": "dogecoin-explorer",
+      "workers_dev": true,
+      "assets": { "directory": "./public", "binding": "ASSETS" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "dogecoin-explorer",
+          "database_id": "6c34ad7b-2883-4776-b871-2343a72ffed5",
+          "migrations_dir": "migrations-doge"
+        }
+      ],
+      "triggers": { "crons": ["*/5 * * * *", "7 * * * *"] },
+      "vars": {
+        "CHAIN": "doge",
+        "SITE_NAME": "Dogecoin Explorer",
+        "SITE_URL": "https://dogecoin-explorer.kyleniedz99.workers.dev",
+        "SISTER_NAME": "Litecoin",
+        "SISTER_URL": "https://litecoin-explorer.kyleniedz99.workers.dev"
+      }
+    }
   }
 }

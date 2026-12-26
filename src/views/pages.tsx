@@ -1,5 +1,6 @@
 import type { Label, NetStats, RichRow } from '../lib/types';
-import { CATEGORIES } from '../lib/types';
+import { C } from '../lib/coin';
+import { CATEGORIES, SOURCES } from '../lib/types';
 import type { AddressStats, Block, Tx } from '../lib/chain';
 import { isCoinbase, mwebHint, netFor } from '../lib/chain';
 import { addressType } from '../lib/address';
@@ -18,7 +19,7 @@ export function autoTags(info: { tx_count: number | null; last_active: number | 
     if (yrs >= 5) tags.push({ text: `Dormant ${Math.floor(yrs)}y`, title: `No confirmed activity since ${date(info.last_active)}` });
     else if (yrs >= 1) tags.push({ text: 'Dormant 1y+', title: `No confirmed activity since ${date(info.last_active)}` });
   }
-  if (balance >= 100_000 * LITOSHI) tags.push({ text: 'Whale 100K+', title: 'Holds at least 100,000 LTC' });
+  if (balance >= C.whale * LITOSHI) tags.push({ text: `Whale ${C.whaleText}`, title: `Holds at least ${C.whale.toLocaleString('en-US')} ${C.ticker}` });
   return tags;
 }
 
@@ -27,11 +28,11 @@ function StatsStrip(props: { s: NetStats | null }) {
   if (!s) return null;
   return (
     <div class="stats">
-      <Stat label="LTC price" value={s.price_usd ? usd(s.price_usd) : 'unknown'} sub={s.supply && s.price_usd ? `Mkt cap ${usd((s.supply / LITOSHI) * s.price_usd)}` : undefined} />
+      <Stat label={`${C.ticker} price`} value={s.price_usd ? usd(s.price_usd) : 'unknown'} sub={s.supply && s.price_usd ? `Mkt cap ${usd((s.supply / LITOSHI) * s.price_usd)}` : undefined} />
       <Stat label="Block height" value={<a href={`/block/${s.height}`}>{num(s.height)}</a>} sub={`Difficulty ${compactNum(s.difficulty)}`} />
-      <Stat label="Hashrate" value={hashrate(s.hashrate)} sub="3 day estimate" />
-      <Stat label="Circulating" value={`${compactLtc(s.supply)} LTC`} sub={`of 84M max (${pct((s.supply / (84e6 * LITOSHI)) * 100, 1)})`} />
-      <Stat label="Transactions 24h" value={(s.estimated ? '~' : '') + num(s.tx_24h)} sub={`${s.estimated ? '~' : ''}${compactLtc(s.volume_24h)} LTC moved${s.estimated ? ' (est.)' : ''}`} />
+      <Stat label="Hashrate" value={hashrate(s.hashrate)} sub={C.id === 'ltc' ? '3 day estimate' : 'network estimate'} />
+      <Stat label="Circulating" value={`${compactLtc(s.supply)} ${C.ticker}`} sub={C.maxSupply ? `of ${compactLtc(C.maxSupply * LITOSHI)} max (${pct((s.supply / (C.maxSupply * LITOSHI)) * 100, 1)})` : 'no supply cap'} />
+      <Stat label="Transactions 24h" value={(s.tx_estimated ? '~' : '') + num(s.tx_24h)} sub={s.volume_24h ? `${s.estimated ? '~' : ''}${compactLtc(s.volume_24h)} ${C.ticker} moved${s.estimated ? ' (est.)' : ''}` : undefined} />
       <Stat label="Mempool" value={`${num(s.mempool_count)} txs`} sub={bytes(s.mempool_vsize) + ' vsize'} />
     </div>
   );
@@ -128,16 +129,16 @@ export function HomePage(props: {
   return (
     <>
       <section class="hero">
-        <h1>Litecoin rich list &amp; address registry</h1>
+        <h1>{C.name} rich list &amp; address registry</h1>
         <p class="lead">
-          The 1,000 largest Litecoin addresses, who owns them, and where their coins move. Every label is open: anyone can add one, vote on it, or suggest a fix.
+          The 1,000 largest {C.name} addresses, who owns them, and where their coins move. Every label is open: anyone can add one, vote on it, or suggest a fix.
         </p>
       </section>
       <StatsStrip s={s} />
       <div class="grid-3">
-        <Stat label="Top 10 addresses hold" value={pct((props.dist.top10 / supply) * 100)} sub={`${compactLtc(props.dist.top10)} LTC`} />
-        <Stat label="Top 100 hold" value={pct((props.dist.top100 / supply) * 100)} sub={`${compactLtc(props.dist.top100)} LTC`} />
-        <Stat label="Top 1,000 hold" value={pct((props.dist.top1000 / supply) * 100)} sub={`${compactLtc(props.dist.top1000)} LTC`} />
+        <Stat label="Top 10 addresses hold" value={pct((props.dist.top10 / supply) * 100)} sub={`${compactLtc(props.dist.top10)} ${C.ticker}`} />
+        <Stat label="Top 100 hold" value={pct((props.dist.top100 / supply) * 100)} sub={`${compactLtc(props.dist.top100)} ${C.ticker}`} />
+        <Stat label="Top 1,000 hold" value={pct((props.dist.top1000 / supply) * 100)} sub={`${compactLtc(props.dist.top1000)} ${C.ticker}`} />
       </div>
       <Card
         title="Richest addresses"
@@ -201,7 +202,7 @@ export function RichListPage(props: {
   return (
     <>
       <div class="page-h">
-        <h1>Top 1,000 richest Litecoin addresses</h1>
+        <h1>Top 1,000 richest {C.name} addresses</h1>
         <p class="muted">
           Ranked by confirmed balance. {props.meta ? <>Updated <Time ts={props.meta.at} /> from {props.meta.source}. </> : null}
           24h / 7d / 30d columns compare against our daily snapshots.{' '}
@@ -214,7 +215,7 @@ export function RichListPage(props: {
             <a class={`cat-pill cat-${c.category} ${f === c.category ? 'on' : ''}`} href={`/rich-list?filter=${c.category}`}>
               <strong>{CATEGORIES[c.category] ?? c.category}</strong>
               <span>
-                {c.n} addr · {compactLtc(c.bal)} LTC · {pct((c.bal / supply) * 100, 1)}
+                {c.n} addr · {compactLtc(c.bal)} {C.ticker} · {pct((c.bal / supply) * 100, 1)}
               </span>
             </a>
           ))}
@@ -298,7 +299,7 @@ export function AddressPage(props: {
 
       {props.history.length > 1 ? (
         <Card title="Balance" right={<span class="muted small">reconstructed from the transactions below</span>}>
-          <LineChart points={props.history} step fmt={(y) => compactLtc(y * LITOSHI) + ' LTC'} />
+          <LineChart points={props.history} step fmt={(y) => compactLtc(y * LITOSHI) + ' ' + C.ticker} />
         </Card>
       ) : null}
 
@@ -363,13 +364,13 @@ export function AddressPage(props: {
 
 export function LabelRow(props: { label: Label; my: number }) {
   const l = props.label;
-  const votable = l.source === 'community' || l.source === 'bitinfocharts';
+  const votable = l.source !== 'admin';
   return (
     <li class="label-row" data-label-id={l.id}>
       <div class="label-main">
         <LabelChip label={l} link />
         <span class="muted small">
-          {CATEGORIES[l.category] ?? l.category} · {l.status === 'verified' ? 'verified' : l.source} · <Time ts={l.created_at} />
+          {CATEGORIES[l.category] ?? l.category} · {SOURCES[l.source] ?? l.source}{l.status === 'verified' ? ' · verified' : ''} · <Time ts={l.created_at} />
         </span>
         {l.note ? <p class="small">{l.note}</p> : null}
         {l.url ? (
@@ -407,7 +408,7 @@ export function LabelForm(props: { address?: string; turnstileKey?: string; erro
       ) : (
         <label>
           Address
-          <input name="address" required value={v.address ?? ''} placeholder="L..., M..., ltc1..." class="mono" spellcheck={false} />
+          <input name="address" required value={v.address ?? ''} placeholder={C.placeholder} class="mono" spellcheck={false} />
         </label>
       )}
       <input type="hidden" name="replaces" value={v.replaces ?? ''} />
@@ -474,7 +475,7 @@ export function TxPage(props: { tx: Tx; labels: Map<string, Label[]>; tip: numbe
         <Stat label="Status" value={tx.status.confirmed ? `${num(conf)} confirmations` : 'Unconfirmed'} sub={tx.status.confirmed ? <a href={`/block/${tx.status.block_height}`}>Block #{num(tx.status.block_height!)}</a> : 'in mempool'} />
         <Stat label="Time" value={<Time ts={tx.status.block_time} />} sub={tx.status.block_time ? date(tx.status.block_time) : undefined} />
         <Stat label="Amount" value={<Amount lit={totalOut} />} sub={<Usd lit={totalOut} price={props.price} />} />
-        <Stat label="Fee" value={cb ? 'none (coinbase)' : <Amount lit={tx.fee} />} sub={cb ? undefined : `${(tx.fee / vsize).toFixed(2)} lit/vB`} />
+        <Stat label="Fee" value={cb ? 'none (coinbase)' : <Amount lit={tx.fee} />} sub={cb ? undefined : `${(tx.fee / vsize).toFixed(2)} ${C.small}/vB`} />
         <Stat label="Size" value={`${num(vsize)} vB`} sub={`${num(tx.size)} B · ${num(tx.weight)} WU`} />
       </div>
       <Card title={`${tx.vin.length} input${tx.vin.length === 1 ? '' : 's'} → ${tx.vout.length} output${tx.vout.length === 1 ? '' : 's'}`}>
@@ -581,7 +582,7 @@ export function BlocksTable(props: { blocks: Block[]; compact?: boolean }) {
               </td>
               <td class="r">{num(b.tx_count)}</td>
               {props.compact ? null : <td class="r hide-s">{bytes(b.size)}</td>}
-              {props.compact ? null : <td class="r hide-s">{b.extras?.totalOutputAmt !== undefined ? compactLtc(b.extras.totalOutputAmt) + ' LTC' : ''}</td>}
+              {props.compact ? null : <td class="r hide-s">{b.extras?.totalOutputAmt !== undefined ? compactLtc(b.extras.totalOutputAmt) + ' ' + C.ticker : ''}</td>}
               <td class="r hide-s">{b.extras?.totalFees !== undefined ? <Amount lit={b.extras.totalFees} unit={false} /> : ''}</td>
               {props.compact ? null : <td class="hide-m">{b.extras?.pool?.name && b.extras.pool.name !== 'Unknown' ? b.extras.pool.name : b.extras?.coinbaseAddress ? <a class="mono small" href={`/address/${b.extras.coinbaseAddress}`}>{shortHash(b.extras.coinbaseAddress, 6)}</a> : <span class="muted">unknown</span>}</td>}
             </tr>
@@ -598,7 +599,7 @@ export function BlocksPage(props: { blocks: Block[]; from: number | null }) {
     <>
       <div class="page-h">
         <h1>Blocks</h1>
-        <p class="muted">A new Litecoin block about every 2.5 minutes.</p>
+        <p class="muted">A new {C.name} block about every {C.blockSeconds >= 120 ? `${C.blockSeconds / 60} minutes` : 'minute'}.</p>
       </div>
       <Card>
         <BlocksTable blocks={props.blocks} />
@@ -611,11 +612,14 @@ export function BlocksPage(props: { blocks: Block[]; from: number | null }) {
   );
 }
 
-export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, Label[]>; tip: number; price: number; start: number }) {
+export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, Label[]>; tip: number; price: number; start: number; pageSize: number }) {
   const b = props.block;
   const conf = props.tip - b.height + 1;
-  const pages = Math.ceil(b.tx_count / 25);
-  const page = Math.floor(props.start / 25) + 1;
+  const ps = props.pageSize;
+  const cbTx = props.txs.find((t) => isCoinbase(t));
+  const minerAddr = b.extras?.coinbaseAddress ?? cbTx?.vout.find((o) => o.scriptpubkey_address)?.scriptpubkey_address;
+  const pages = Math.ceil(b.tx_count / ps);
+  const page = Math.floor(props.start / ps) + 1;
   return (
     <>
       <div class="page-h">
@@ -633,14 +637,14 @@ export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, 
         <Stat label="Transactions" value={num(b.tx_count)} sub={`${num(conf)} confirmations`} />
         <Stat label="Size" value={bytes(b.size)} sub={`${num(b.weight)} WU`} />
         {b.extras?.reward !== undefined ? <Stat label="Reward" value={<Amount lit={b.extras.reward} />} sub={b.extras.totalFees !== undefined ? <>fees <Amount lit={b.extras.totalFees} /></> : undefined} /> : null}
-        {b.extras?.totalOutputAmt !== undefined ? <Stat label="Total output" value={`${compactLtc(b.extras.totalOutputAmt)} LTC`} sub={<Usd lit={b.extras.totalOutputAmt} price={props.price} />} /> : null}
-        <Stat label="Miner" value={b.extras?.pool?.name && b.extras.pool.name !== 'Unknown' ? b.extras.pool.name : 'unknown'} sub={b.extras?.coinbaseAddress ? <a class="mono" href={`/address/${b.extras.coinbaseAddress}`}>{shortHash(b.extras.coinbaseAddress, 6)}</a> : undefined} />
+        {b.extras?.totalOutputAmt !== undefined ? <Stat label="Total output" value={`${compactLtc(b.extras.totalOutputAmt)} ${C.ticker}`} sub={<Usd lit={b.extras.totalOutputAmt} price={props.price} />} /> : null}
+        <Stat label="Miner" value={b.extras?.pool?.name && b.extras.pool.name !== 'Unknown' ? b.extras.pool.name : minerAddr ? 'payout address' : 'unknown'} sub={minerAddr ? <a class="mono" href={`/address/${minerAddr}`}>{shortHash(minerAddr, 6)}</a> : undefined} />
       </div>
-      <Card title={`Transactions ${props.start + 1}-${Math.min(props.start + 25, b.tx_count)} of ${num(b.tx_count)}`}>
+      <Card title={`Transactions ${props.start + 1}-${Math.min(props.start + ps, b.tx_count)} of ${num(b.tx_count)}`}>
         {props.txs.map((tx) => (
           <TxFlow tx={tx} labels={props.labels} tip={props.tip} price={props.price} max={4} />
         ))}
-        <Pager page={page} pages={pages} href={(p) => `/block/${b.height}?start=${(p - 1) * 25}`} />
+        <Pager page={page} pages={pages} href={(p) => `/block/${b.height}?start=${(p - 1) * ps}`} />
       </Card>
       <details class="card raw">
         <summary>Header</summary>
@@ -677,9 +681,10 @@ export function MempoolPage(props: { mp: { count: number; vsize: number; total_f
       <div class="stats">
         <Stat label="Pending txs" value={num(props.mp.count)} />
         <Stat label="Size" value={bytes(props.mp.vsize) + ' vsize'} />
-        <Stat label="Total fees" value={<Amount lit={props.mp.total_fee} />} />
-        {props.fees ? <Stat label="Next block fee" value={`${props.fees.fastestFee} lit/vB`} sub={`economy ${props.fees.economyFee} lit/vB`} /> : null}
+        {props.mp.total_fee ? <Stat label="Total fees" value={<Amount lit={props.mp.total_fee} />} /> : null}
+        {props.fees ? <Stat label="Next block fee" value={`${props.fees.fastestFee} ${C.small}/vB`} sub={`minimum ${props.fees.economyFee} ${C.small}/vB`} /> : null}
       </div>
+      {props.recent.length ? (
       <Card title="Latest arrivals">
         <table class="tbl">
           <thead>
@@ -700,12 +705,15 @@ export function MempoolPage(props: { mp: { count: number; vsize: number; total_f
                   <Amount lit={t.value} />
                 </td>
                 <td class="r">{num(t.fee)} lit</td>
-                <td class="r hide-s">{t.vsize ? (t.fee / t.vsize).toFixed(1) : '0'} lit/vB</td>
+                <td class="r hide-s">{t.vsize ? (t.fee / t.vsize).toFixed(1) : '0'} {C.small}/vB</td>
               </tr>
             ))}
           </tbody>
         </table>
       </Card>
+      ) : (
+        <p class="muted">The data source for this chain does not publish individual mempool transactions; search a txid to look one up.</p>
+      )}
     </>
   );
 }
@@ -723,9 +731,9 @@ export function LabelsPage(props: {
   return (
     <>
       <div class="page-h">
-        <h1>Litecoin address registry</h1>
+        <h1>{C.name} address registry</h1>
         <p class="muted">
-          An open directory of who owns which Litecoin addresses. {num(props.totals.labels)} labels on {num(props.totals.addresses)} addresses, {num(props.totals.community)} from the community.
+          An open directory of who owns which {C.name} addresses. {num(props.totals.labels)} labels on {num(props.totals.addresses)} addresses, {num(props.totals.community)} from the community.
           Free to use via the <a href="/api">API</a>.
         </p>
         <p>
@@ -881,7 +889,7 @@ export function NewLabelPage(props: { turnstileKey?: string; error?: string; val
     <div class="narrow">
       <div class="page-h">
         <h1>Submit a label</h1>
-        <p class="muted">Know who controls a Litecoin address? Add it to the registry. Include a source link when you can; sourced labels earn trust faster.</p>
+        <p class="muted">Know who controls a {C.name} address? Add it to the registry. Include a source link when you can; sourced labels earn trust faster.</p>
       </div>
       <Card>
         <LabelForm turnstileKey={props.turnstileKey} error={props.error} values={props.values} />
@@ -987,7 +995,7 @@ export function ApiPage(props: { base: string }) {
           <tbody>
             {eps.map(([p, d]) => (
               <tr>
-                <td class="mono small">{p.startsWith('POST') ? p : <a href={p.replace(/\{[^}]+\}/g, (m) => (m === '{address}' ? 'LiDY79SxUJfjE6fyqyxXxh9kBpfi4sRoKf' : m === '{unix}' ? '0' : m))}>{p}</a>}</td>
+                <td class="mono small">{p.startsWith('POST') ? p : <a href={p.replace(/\{[^}]+\}/g, (m) => (m === '{address}' ? (C.id === 'doge' ? 'DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke' : 'LiDY79SxUJfjE6fyqyxXxh9kBpfi4sRoKf') : m === '{unix}' ? '0' : m))}>{p}</a>}</td>
                 <td>{d}</td>
               </tr>
             ))}

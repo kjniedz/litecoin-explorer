@@ -1,4 +1,5 @@
 import type { Env, Label } from './types';
+import { C } from './coin';
 import { CATEGORIES } from './types';
 import { slugify } from './format';
 import { isAddress, normalizeAddress } from './address';
@@ -7,7 +8,8 @@ const now = () => Math.floor(Date.now() / 1000);
 export const HIDE_SCORE = -3; // community labels at or below this score are hidden
 
 const ORDER = `CASE status WHEN 'verified' THEN 0 ELSE 1 END,
-  CASE source WHEN 'admin' THEN 0 WHEN 'community' THEN 1 WHEN 'bitinfocharts' THEN 2 ELSE 3 END,
+  CASE category WHEN 'cluster' THEN 1 ELSE 0 END,
+  CASE source WHEN 'admin' THEN 0 WHEN 'por' THEN 1 WHEN 'community' THEN 2 ELSE 3 END,
   score DESC, created_at ASC`;
 
 export async function labelsFor(db: D1Database, addresses: string[]): Promise<Map<string, Label[]>> {
@@ -75,7 +77,7 @@ export interface SubmitInput {
 
 export function validate(input: SubmitInput): { ok: true; value: SubmitInput } | { ok: false; error: string } {
   const address = normalizeAddress(input.address ?? '');
-  if (!isAddress(address)) return { ok: false, error: 'That is not a valid Litecoin address.' };
+  if (!isAddress(address)) return { ok: false, error: `That is not a valid ${C.name} address.` };
   const name = (input.name ?? '').replace(/\s+/g, ' ').trim();
   if (name.length < 2 || name.length > 60) return { ok: false, error: 'Label must be 2 to 60 characters.' };
   if (/https?:|www\.|<|>|\{|\}/i.test(name)) return { ok: false, error: 'Labels cannot contain links or markup. Put a source link in the URL field.' };

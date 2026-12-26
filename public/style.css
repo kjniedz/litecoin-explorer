@@ -244,3 +244,12 @@ details.raw summary { cursor: pointer; font-weight: 600; }
   .wrap { padding: 0 14px; }
   .brand span { display: none; }
 }
+
+/* Dogecoin deployment */
+html[data-coin='doge'] { --accent: #8a6d1f; --accent-2: #c2a633; --accent-soft: #f8f1dc; }
+@media (prefers-color-scheme: dark) {
+  html[data-coin='doge']:not([data-theme='light']) { --accent: #d4b44a; --accent-2: #e2c766; --accent-soft: #2a2412; }
+}
+html[data-coin='doge'][data-theme='dark'] { --accent: #d4b44a; --accent-2: #e2c766; --accent-soft: #2a2412; }
+.nav a.sister { border: 1px solid var(--line); }
+.label-main { min-width: 0; overflow-wrap: anywhere; }

@@ -5,6 +5,10 @@ export interface Env {
   SITE_URL: string;
   ADMIN_TOKEN?: string;
   BLOCKCHAIR_KEY?: string;
+  SOCHAIN_KEY?: string;
+  CHAIN?: string; // ltc | doge
+  SISTER_URL?: string; // the other coin's deployment
+  SISTER_NAME?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;
 }
@@ -53,7 +57,8 @@ export interface NetStats {
   hodling_addresses: number;
   median_fee_24h: number;
   updated_at: number;
-  estimated?: boolean; // tx_24h / volume_24h extrapolated from recent blocks
+  estimated?: boolean; // volume_24h extrapolated from recent blocks
+  tx_estimated?: boolean; // tx_24h extrapolated from recent blocks
 }
 
 export const CATEGORIES: Record<string, string> = {
@@ -69,4 +74,14 @@ export const CATEGORIES: Record<string, string> = {
   hack: 'Hack / Scam / Seized',
   cluster: 'Wallet cluster',
   other: 'Other',
+};
+
+/** Where a label came from (labels.source). */
+export const SOURCES: Record<string, string> = {
+  community: 'community',
+  admin: 'admin',
+  por: 'exchange proof of reserves',
+  defillama: 'DefiLlama reserves list',
+  bitinfocharts: 'BitInfoCharts',
+  heuristic: 'heuristic',
 };

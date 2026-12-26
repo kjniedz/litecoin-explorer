@@ -1,6 +1,11 @@
-# Litecoin Explorer
+# Litecoin Explorer (and Dogecoin Explorer)
 
-Litecoin rich list, open address label registry, and block explorer. One Cloudflare Worker (Hono, server-rendered JSX) with D1.
+Rich list, open address label registry, and block explorer for Litecoin and Dogecoin. One codebase (Hono, server-rendered JSX, D1) deployed as two Cloudflare Workers:
+
+- Litecoin: https://litecoin-explorer.kyleniedz99.workers.dev (`CHAIN=ltc`, default env)
+- Dogecoin: https://dogecoin-explorer.kyleniedz99.workers.dev (`CHAIN=doge`, `--env dogecoin`, its own D1 and `migrations-doge/`)
+
+Per-coin settings (ticker, address formats, units, supply cap, colours) live in `src/lib/coin.ts`; chain data adapters in `src/lib/chain.ts`.
 
 - **Rich list**: top 1,000 addresses by balance, refreshed hourly, with 24h / 7d / 30d changes from daily snapshots, tx count, last activity, % of supply, filters (labelled, unlabelled, moved, dormant, by category) and CSV export.
 - **Registry**: anyone can add a label to any address, vote labels up or down, or suggest a correction. Labels at score -3 or lower are hidden. An admin can verify, hide or delete. Entities group addresses of one owner. Labels are CC0 and available over the API.
@@ -8,12 +13,26 @@ Litecoin rich list, open address label registry, and block explorer. One Cloudfl
 
 ## Data sources
 
-| What | Source |
-| --- | --- |
-| Rich list | Blockchair `litecoin/addresses` (sorted by balance), SoChain page as fallback |
-| Addresses, txs, blocks, mempool, price, hashrate | litecoinspace.org (Esplora / mempool API) |
-| Supply, 24h volume | Blockchair `litecoin/stats` |
-| Seed labels | BitInfoCharts wallet clusters, collected from archived copies of their rich list (2021 to 2026). BitInfoCharts only shows numeric cluster ids for Litecoin, not owner names. |
+| What | Litecoin | Dogecoin |
+| --- | --- | --- |
+| Rich list | SoChain v3 `rich_list` (with tx counts, first/last activity, 24h/7d deltas), then Blockchair `addresses`, then the SoChain HTML page | same |
+| Addresses, txs, blocks | litecoinspace.org (Esplora / mempool API) | Blockchair dashboards, SoChain v3 as fallback (SoChain first when `SOCHAIN_KEY` is set) |
+| Mempool, price, hashrate, fees | litecoinspace.org | Blockchair stats / SoChain `network_info` |
+| Supply, 24h activity | SoChain rich list supply, Blockchair stats, SoChain hourly tx chart; LTC supply from the halving schedule as last resort | same (no supply cap) |
+
+SoChain's keyless quota is 2,500 calls a day per IP and Cloudflare egress IPs are shared, so from a Worker it is usually exhausted. A free key (75,000 calls a month) fixes that: `wrangler secret put SOCHAIN_KEY` (add `--env dogecoin` for the Dogecoin worker).
+
+### Seed labels
+
+Nothing is inferred from balances or behaviour. Every seeded label carries its source link and a one-line note on what the source shows.
+
+| Source (`labels.source`) | What it is | Status |
+| --- | --- | --- |
+| `por` | The exchange's own published proof-of-reserves address list: Binance PoR address API, OKX PoR file (2026-11-01), Bybit PoR file (2026-12), Coinbase cbLTC / cbDOGE reserve pages (archived) | verified |
+| `defillama` | DefiLlama-Adapters CEX reserve address lists (Gate, KuCoin, HTX, Bitget, Bitfinex, OSL and others), linked to the exact file and commit | active, open to votes |
+| `bitinfocharts` | Dogecoin: owner tags on archived BitInfoCharts rich list pages (Robinhood, Upbit, Bithumb, Kraken, Crypto.com and others). Litecoin: numeric wallet-cluster ids only (`cluster` category) | active, open to votes |
+
+Migrations: `migrations/0002` (LTC clusters), `migrations/0003` (361 LTC labels), `migrations-doge/0002` (195 DOGE labels). Exchange reserve lists change; community votes and corrections handle drift.
 
 ## Develop
 
@@ -21,7 +40,9 @@ Litecoin rich list, open address label registry, and block explorer. One Cloudfl
 npm install
 echo 'ADMIN_TOKEN=localdev' > .dev.vars
 npm run db:migrate:local
-npm run dev            # http://localhost:8811
+npm run dev            # Litecoin on http://localhost:8811
+npm run db:migrate:local:doge
+npm run dev:doge       # Dogecoin on http://localhost:8812 (run one dev server at a time)
 ```
 
 Admin: `/admin?token=...`. Manual jobs: `POST /admin/run/{richlist|enrich|stats}?token=...`.
@@ -29,13 +50,13 @@ Admin: `/admin?token=...`. Manual jobs: `POST /admin/run/{richlist|enrich|stats}
 ## Deploy
 
 ```sh
-npm run db:migrate:remote
-npm run deploy
+npm run db:migrate:remote && npm run deploy                 # Litecoin
+npm run db:migrate:remote:doge && npm run deploy:doge       # Dogecoin
 ```
 
-Optional secrets: `ADMIN_TOKEN` (moderation), `BLOCKCHAIR_KEY` (higher rate limit), `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET` (bot check on label submissions).
+Optional secrets (per worker): `ADMIN_TOKEN` (moderation), `SOCHAIN_KEY` (free SoChain key, recommended), `BLOCKCHAIR_KEY` (higher rate limit), `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET` (bot check on label submissions).
 
-Crons: `*/5` refreshes network stats and enriches 20 rich-list addresses per run; `:07` hourly rebuilds the rich list.
+Crons: `*/5` refreshes network stats (Dogecoin every 15 min without a SoChain key) and fills tx counts for rich-list addresses the rich list source did not cover; `:07` hourly rebuilds the rich list.
 
 ## API
 
