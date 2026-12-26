@@ -1,0 +1,71 @@
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  SITE_NAME: string;
+  SITE_URL: string;
+  ADMIN_TOKEN?: string;
+  BLOCKCHAIR_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET?: string;
+}
+
+export type AppEnv = { Bindings: Env };
+
+export interface RichRow {
+  rank: number;
+  address: string;
+  balance: number;
+  updated_at: number;
+  tx_count: number | null;
+  last_active: number | null;
+  first_seen: number | null;
+  d1: number | null; // balance 1 day ago
+  d7: number | null;
+  d30: number | null;
+}
+
+export interface Label {
+  id: number;
+  address: string;
+  name: string;
+  category: string;
+  url: string | null;
+  note: string | null;
+  source: string;
+  status: string;
+  score: number;
+  entity: string | null;
+  replaces: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface NetStats {
+  height: number;
+  price_usd: number;
+  supply: number; // litoshis in circulation
+  hashrate: number; // H/s
+  difficulty: number;
+  tx_24h: number;
+  volume_24h: number;
+  mempool_count: number;
+  mempool_vsize: number;
+  hodling_addresses: number;
+  median_fee_24h: number;
+  updated_at: number;
+}
+
+export const CATEGORIES: Record<string, string> = {
+  exchange: 'Exchange',
+  custodian: 'Custodian',
+  fund: 'Fund / ETF / Trust',
+  miner: 'Miner / Pool',
+  payments: 'Payment processor',
+  bridge: 'Bridge / Wrapped',
+  service: 'Service',
+  gambling: 'Gambling',
+  individual: 'Individual / Whale',
+  hack: 'Hack / Scam / Seized',
+  cluster: 'Wallet cluster',
+  other: 'Other',
+};

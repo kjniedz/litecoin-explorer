@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "litecoin-explorer",
+  "main": "src/index.tsx",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "account_id": "4443bdbbbe27478e0ab205bc81a954ad",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "litecoin-explorer",
+      "database_id": "4d7c1809-1d0a-493d-b643-8816646327b7"
+    }
+  ],
+  "triggers": {
+    // */5: address enrichment + network stats; :07 hourly: rich list refresh
+    "crons": ["*/5 * * * *", "7 * * * *"]
+  },
+  "vars": {
+    "SITE_NAME": "Litecoin Explorer",
+    "SITE_URL": "https://litecoin-explorer.kyleniedz99.workers.dev"
+  }
+}
