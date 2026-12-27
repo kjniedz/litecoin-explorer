@@ -194,6 +194,7 @@ export function HomePage(props: {
   hist?: StatPoint[];
   top100?: number[];
   pending?: MempoolBlock[];
+  promo?: Child; // Sponsored slot and affiliate links (views/revenue.tsx)
 }) {
   const s = props.stats;
   const supply = s?.supply || 1;
@@ -239,6 +240,7 @@ export function HomePage(props: {
           <StatTile label="Circulating" value={`${compactLtc(s.supply)} ${C.ticker}`} sub={C.maxSupply ? `${pct((s.supply / (C.maxSupply * LITOSHI)) * 100, 1)} of ${compactLtc(C.maxSupply * LITOSHI)} max` : 'no supply cap'} />
         </div>
       ) : null}
+      {props.promo ?? null}
       {props.blocks.length ? (
         <BlockRail
           title={`${C.name} blocks`}
@@ -468,6 +470,7 @@ export function AddressPage(props: {
   related: { address: string; balance: number | null }[];
   mwebFlows?: Parameters<typeof MwebFlowsCard>[0] | null;
   historySource?: 'daily' | 'txs';
+  promo?: Child; // share box, Sponsored slot and affiliate links, top of the sidebar (views/revenue.tsx)
 }) {
   const st = props.stats;
   const bal = st.chain_stats.funded_txo_sum - st.chain_stats.spent_txo_sum;
@@ -539,6 +542,7 @@ export function AddressPage(props: {
           </nav>
         </Card>
         <aside>
+          {props.promo ? <div class="rv-aside">{props.promo}</div> : null}
           <Card title="Labels" cls="sticky">
             <div id="labels">
               {props.labels.length ? (

@@ -129,39 +129,54 @@ export function DevelopersPage(props: { root: string }) {
 curl https://dogecoinscan.com/api/v1/address/DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke`}</pre>
       </Card>
       <Card title="Limits">
-        <table class="tbl">
-          <thead>
-            <tr>
-              <th></th>
-              <th>Free</th>
-              <th>API Pro</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Requests per minute</td>
-              <td>{LIMITS.free.perMin} per IP</td>
-              <td>{LIMITS.pro.perMin} per key</td>
-            </tr>
-            <tr>
-              <td>Rich list rows per call</td>
-              <td>{LIMITS.free.rows}</td>
-              <td>{LIMITS.pro.rows.toLocaleString('en-US')}</td>
-            </tr>
-            <tr>
-              <td>Labels per call</td>
-              <td>{LIMITS.free.labels}</td>
-              <td>{LIMITS.pro.labels.toLocaleString('en-US')}</td>
-            </tr>
-            <tr>
-              <td>MCP requests per minute</td>
-              <td>{LIMITS.free.mcpPerMin}</td>
-              <td>{LIMITS.pro.mcpPerMin}</td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th></th>
+                <th>Free</th>
+                <th>Paid plans</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Requests per minute</td>
+                <td>{LIMITS.free.perMin} per IP</td>
+                <td>
+                  {n(TIERS.hobby.perMin)} to {n(TIERS.data.perMin)} per key
+                </td>
+              </tr>
+              <tr>
+                <td>Requests per day</td>
+                <td>{n(LIMITS.free.perDay!)} per IP</td>
+                <td>No cap</td>
+              </tr>
+              <tr>
+                <td>Rich list rows per call</td>
+                <td>{LIMITS.free.rows}</td>
+                <td>
+                  {n(TIERS.hobby.rows)} to {n(TIERS.data.rows)}
+                </td>
+              </tr>
+              <tr>
+                <td>Labels per call</td>
+                <td>{LIMITS.free.labels}</td>
+                <td>
+                  {n(TIERS.hobby.labels)} to the whole registry
+                </td>
+              </tr>
+              <tr>
+                <td>CSV exports</td>
+                <td>No</td>
+                <td>Data plan</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <p>
-          <a class="btn" href="/pricing">Get API Pro</a>
+          <a class="btn" href="/pricing">
+            Compare plans
+          </a>
         </p>
       </Card>
       <Card title="Using a key">
@@ -169,7 +184,8 @@ curl https://dogecoinscan.com/api/v1/address/DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke`
         <pre class="code">{`curl -H "x-api-key: ssk_..." https://litecoinscan.com/api/v1/rich-list?limit=1000
 curl -H "Authorization: Bearer ssk_..." https://dogecoinscan.com/api/v1/labels?limit=5000
 curl -H "x-api-key: ssk_..." ${r}/api/key   # plan and expiry`}</pre>
-        <p class="small muted">Over the limit you get HTTP 429 with a retry-after header. An expired key gets HTTP 402 with a renewal link.</p>
+        <p class="small muted">Over the limit you get HTTP 429 with a retry-after header (free calls also carry x-ratelimit-daily-remaining). An expired key gets HTTP 402 with a renewal link.</p>
+        <p class="small muted">Data plan keys can also download CSV files: <code>/api/v1/rich-list.csv</code>, <code>/api/v1/labels.csv</code> and <code>/api/v1/whales.csv?days=30</code> on litecoinscan.com and dogecoinscan.com.</p>
       </Card>
       <Card title="MCP server for AI agents">
         <p>
@@ -222,8 +238,9 @@ function TierTable() {
         </thead>
         <tbody>
           <tr class="rv-pitch">
-            <th scope="row" class="sr-only">For</th>
-            <td></td>
+            <th scope="row">
+              <span class="sr-only">Best for</span>
+            </th>
             {cols.map((c) => (
               <td class="small muted">{TIERS[c].pitch}</td>
             ))}
@@ -414,7 +431,7 @@ export function InvoicePage(props: { inv: Invoice; error?: string; root: string;
           API {tier.name}, {months(inv.months)}
         </h1>
         <p class="lead">
-          ${n(inv.usd)} paid in {c.name}. {inv.extend_key_id ? 'Renews your existing key.' : 'A new key is issued when the payment confirms.'}
+          ${n(inv.usd)} paid in {c.name}. {inv.extend_key_id ? 'Renews your existing key.' : inv.status === 'paid' ? 'Your new key is below.' : 'A new key is issued when the payment confirms.'}
         </p>
       </section>
       {renewSoon ? (
@@ -440,7 +457,7 @@ export function InvoicePage(props: { inv: Invoice; error?: string; root: string;
                 <a class="btn small" download="scryptscan-api-key.txt" href={`data:text/plain;charset=utf-8,${encodeURIComponent(`ScryptScan API key (${tier.name})\r\n${inv.key_plain}\r\nInvoice: ${props.root}/pay/${inv.id}\r\n`)}`}>
                   Download key file
                 </a>
-                <form method="post" action={`/pay/${inv.id}/hide`} class="inline">
+                <form method="post" action={`/pay/${inv.id}/hide`} class="rv-hide">
                   <button class="btn small ghost" type="submit">
                     I saved it, hide the key
                   </button>

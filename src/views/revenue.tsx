@@ -2,7 +2,7 @@
 // links and the share box on chain sites, and the hub pages /advertise, /widgets and /terms.
 // Rendered on several sites, so nothing here reads the active coin: callers pass the site.
 import type { Child } from 'hono/jsx';
-import { Card, Icon } from './ui';
+import { Card } from './ui';
 import { SITES, origin, type SiteId } from '../lib/sites';
 import type { Affiliate, Sponsor } from '../lib/promo';
 import { TIERS } from '../lib/billing';
@@ -184,7 +184,7 @@ export function AdvertisePage(props: { email?: string; note?: Child }) {
               </tr>
               <tr>
                 <td>Address page slot</td>
-                <td>Beside the transaction list on every address page (below the balance on phones). Address pages are the most visited pages on an explorer.</td>
+                <td>Beside the transaction list on every address page (below the balance on phones). Address pages are usually the most visited pages on an explorer.</td>
               </tr>
               <tr>
                 <td>Family bundle</td>
@@ -252,7 +252,7 @@ export function AdvertisePage(props: { email?: string; note?: Child }) {
 export const WIDGET_CHAINS: SiteId[] = ['ltc', 'doge', 'bells', 'pep', 'dingo'];
 
 export const WIDGETS: { id: 'price' | 'whales' | 'richlist'; name: string; w: number; h: number; about: (s: (typeof SITES)[SiteId]) => string }[] = [
-  { id: 'price', name: 'Price ticker', w: 320, h: 150, about: (s) => `${s.ticker} price in US dollars with the 24 hour change and block height, refreshed every minute.` },
+  { id: 'price', name: 'Price ticker', w: 320, h: 172, about: (s) => `${s.ticker} price in US dollars with the 24 hour change and block height, refreshed every minute.` },
   { id: 'whales', name: 'Whale alerts', w: 360, h: 380, about: (s) => (s.id === 'ltc' || s.id === 'doge' ? `The latest large ${s.ticker} moves, with exchange labels where known.` : `The largest ${s.ticker} transactions of the last 24 hours.`) },
   { id: 'richlist', name: 'Rich list', w: 360, h: 380, about: (s) => `The top ${s.ticker} addresses by balance, with owner labels where known.` },
 ];
@@ -358,4 +358,3 @@ export function TermsPage() {
   );
 }
 
-export { Icon };

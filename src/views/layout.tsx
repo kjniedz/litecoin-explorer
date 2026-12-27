@@ -27,7 +27,7 @@ export interface PageMeta {
   hideSearch?: boolean; // the page has its own hero search (family site home pages)
 }
 
-const ASSET_V = '23';
+const ASSET_V = '24';
 const BRAND = 'ScryptScan';
 
 /**
@@ -177,8 +177,9 @@ function Footer(props: { meta: PageMeta }) {
       'Developers',
       [
         ['/developers', 'API docs'],
-        ['/pricing', 'API Pro'],
+        ['/pricing', 'API pricing'],
         ['/mcp', 'MCP server'],
+        ['/widgets', 'Widgets'],
         ['/ltc/tx/push', 'Broadcast a Litecoin tx'],
         ['https://github.com/kjniedz/litecoin-explorer', 'Source code'],
       ],
@@ -191,6 +192,7 @@ function Footer(props: { meta: PageMeta }) {
         ['/about#faq', 'FAQ'],
         ['/ltc/labels/new', 'Submit a label'],
         ['/about#donate', 'Donate'],
+        ['/advertise', 'Advertise'],
         ['https://github.com/kjniedz/litecoin-explorer/issues', 'Report a problem'],
       ],
     ],
@@ -388,7 +390,7 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
               <a href="/wallet/" data-root>
                 Wallet
               </a>
-              <a href="/developers" data-root class={meta.path.startsWith('/developers') || meta.path.startsWith('/pricing') || meta.path.startsWith('/mcp') ? 'on' : ''}>
+              <a href="/developers" data-root class={meta.path.startsWith('/developers') || meta.path.startsWith('/pricing') || meta.path.startsWith('/mcp') || meta.path.startsWith('/widgets') ? 'on' : ''}>
                 Developers
               </a>
               <a href="/about" class={meta.path.startsWith('/about') ? 'on' : ''}>

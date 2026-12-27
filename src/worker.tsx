@@ -18,7 +18,7 @@ import { Layout, type PageMeta } from './views/layout';
 import { HubPage, HubSearchPage, McpPage, type HubCoin, type HubHit } from './views/hub';
 import { handleMcp, toolList, type ApiCall, type McpContext } from './mcp';
 import { clientHash, rateLimit } from './lib/labels';
-import { checkInvoice, claimInvoice, createInvoice, gate, getInvoice, hideKey, isPaidTier, keyById, keyFrom, LIMITS, limitsFor, lookupKey, mintKey, pruneUsage, setInvoiceEmail, sweepInvoices, TIERS, usageToday, type BillingEnv, type PayCoin, type RateLimits, type Tier } from './lib/billing';
+import { checkInvoice, claimInvoice, createInvoice, gate, getInvoice, hideKey, isPaidTier, keyById, keyFrom, LIMITS, lookupKey, mintKey, pruneUsage, setInvoiceEmail, sweepInvoices, TIERS, usageToday, type BillingEnv, type PayCoin, type RateLimits, type Tier } from './lib/billing';
 import { AboutPage, DevelopersPage, FAQ, InvoicePage, PricingPage, receiptText } from './views/site';
 import { AdvertisePage, interestNote, TermsPage, WIDGET_CHAINS, WidgetsPage } from './views/revenue';
 import { promoAdmin } from './lib/promo';

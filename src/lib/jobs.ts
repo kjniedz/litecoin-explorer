@@ -8,6 +8,7 @@ import { indexMweb } from './mwebflow';
 import { warmCharts } from './space';
 import { accessHeaders } from './access';
 import { pruneWhales, relabelWhales, scanWhales, whaleScanDue } from './whales';
+import { postWhaleAlerts } from './bots';
 
 const UA = { 'user-agent': 'scryptscan/1.0', accept: 'application/json' };
 const now = () => Math.floor(Date.now() / 1000);
@@ -470,6 +471,8 @@ export async function runScheduled(env: Env, cron: string): Promise<void> {
     if (C.id === 'ltc') console.log('mweb', await indexMweb(env).catch((e) => String(e)));
     if (C.id === 'ltc') console.log('charts', await warmCharts(2).catch((e) => String(e)));
     if (whaleScanDue(env)) console.log('whales', await scanWhales(env).catch((e) => String(e)));
+    const bots = await postWhaleAlerts(env).catch((e) => String(e));
+    if (bots) console.log('whale bots', bots);
   }
   if (cron === '7 * * * *') console.log('whales relabel', await relabelWhales(env).catch((e) => String(e)));
   if (cron === '7 * * * *' && new Date().getUTCHours() === 3) {
