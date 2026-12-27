@@ -402,7 +402,7 @@ async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: Execution
     return permanent(originFrom('hub', url.hostname, url.port) + p + url.search, req);
   }
   if (site.id === 'ltc' || site.id === 'doge') return coinFetch(site.id, req, env, ctx);
-  return chainSiteFetch(site, req, ctx, { db: env.DB_LTC, coins: coinLinks(env, site.id), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, hubUrl: root(env) });
+  return chainSiteFetch(site, req, ctx, { db: env.DB_LTC, alts: env.DB_ALTS, coins: coinLinks(env, site.id), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, hubUrl: root(env) });
 }
 
 function permanent(to: string, req: Request): Response {

@@ -23,6 +23,7 @@ export interface PageMeta {
   siteId?: SiteId; // which family site renders the page (defaults to the active coin, or the hub)
   nav?: [string, string][]; // main nav override for non-coin sites
   sources?: string; // data source credit in the footer on non-coin sites
+  hideSearch?: boolean; // the page has its own hero search (family site home pages)
 }
 
 const ASSET_V = '20';
@@ -399,9 +400,11 @@ function SiteLayout(props: { meta: PageMeta; desc: string; children: Child }) {
               <Logo />
               <Wordmark id={id} />
             </a>
-            <form class="search" action="/search" method="get" role="search">
-              <input name="q" type="search" value={meta.q ?? ''} placeholder={`Search ${site.chain}: address, tx or block`} aria-label="Search" autocomplete="off" spellcheck={false} />
-            </form>
+            {meta.hideSearch ? null : (
+              <form class="search" action="/search" method="get" role="search">
+                <input name="q" type="search" value={meta.q ?? ''} placeholder={`Search ${site.chain}: address, tx or block`} aria-label="Search" autocomplete="off" spellcheck={false} />
+              </form>
+            )}
             <nav class="nav" aria-label="Main">
               {nav.map(([href, label]) => (
                 <a href={href} class={(href === '/' ? meta.path === '/' : meta.path.startsWith(href)) ? 'on' : ''}>

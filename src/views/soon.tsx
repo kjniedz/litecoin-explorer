@@ -7,6 +7,7 @@ import { CHAIN_SITE_IDS, origin, SITES, type Site, type SiteId } from '../lib/si
 
 export interface SiteDeps {
   db: D1Database; // shared D1 (signups table lives in the Litecoin database)
+  alts?: D1Database; // Bellscoin, Pepecoin, Dingocoin indexer data (DB_ALTS)
   coins: { id: string; name: string; url: string; on: boolean }[];
   donate: { ltc?: string; doge?: string };
   hubUrl: string;
