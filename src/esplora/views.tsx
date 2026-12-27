@@ -6,6 +6,7 @@ import { Card, Copy, Pager, Stat, Time } from '../views/ui';
 import { bytes, compactLtc, date, hashrate, ltcParts, num, shortHash, usd } from '../lib/format';
 import type { ChainConf, InscConf } from './config';
 import { isCoinbase, type InscInfo, type InscItem, type XAddress, type XBlock, type XStats, type XTx } from './source';
+import { BalanceChart, balanceHistory, BigTxCard, BlockRail, dedupeInscriptions, Identicon, InscTiles, MinersCard, QrCode, RICH_PAGE, type BigTxV, type MinerV } from './depth';
 
 export function Amt(props: { v: number; t: string; signed?: boolean; unit?: boolean; cls?: string }) {
   const [w, f] = ltcParts(props.v);
@@ -133,7 +134,8 @@ export function TxRow(props: { tx: XTx; c: ChainConf; tip: number; self?: string
 }
 
 export function BlocksTable(props: { blocks: XBlock[]; c: ChainConf; compact?: boolean }) {
-  const fees = props.blocks.some((b) => b.fees !== undefined);
+  // Fees only when some block on the page paid any: most Bellscoin blocks hold just the coinbase.
+  const fees = props.blocks.some((b) => (b.fees ?? 0) > 0);
   return (
     <div class="table-wrap">
       <table class="tbl">
@@ -156,9 +158,9 @@ export function BlocksTable(props: { blocks: XBlock[]; c: ChainConf; compact?: b
               <td>
                 <Time ts={b.time} />
               </td>
-              <td class="r">{num(b.txCount)}</td>
+              <td class="r">{b.txCount <= 1 ? <span class="muted" title="Only the coinbase transaction">1 (coinbase)</span> : num(b.txCount)}</td>
               {props.compact ? null : <td class="r hide-s">{bytes(b.size)}</td>}
-              {fees ? <td class="r hide-s">{b.fees !== undefined ? <Amt v={b.fees} t={props.c.ticker} unit={false} /> : ''}</td> : null}
+              {fees ? <td class="r hide-s">{b.fees ? <Amt v={b.fees} t={props.c.ticker} unit={false} /> : <span class="muted">0</span>}</td> : null}
               {props.compact ? null : (
                 <td class="hide-m mono small">
                   <a href={`/block/${b.hash}`}>{shortHash(b.hash, 8)}</a>
@@ -172,7 +174,7 @@ export function BlocksTable(props: { blocks: XBlock[]; c: ChainConf; compact?: b
   );
 }
 
-const GRID_CSS = `.insc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+export const GRID_CSS = `.insc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
 .insc-grid a{display:block;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);color:var(--ink)}
 .insc-grid a:hover{border-color:var(--accent-2);text-decoration:none}
 .insc-grid img{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:var(--bg)}
@@ -200,45 +202,75 @@ export function InscGrid(props: { items: InscItem[]; insc: InscConf }) {
 }
 
 function Search(props: { c: ChainConf }) {
+  const { c } = props;
   return (
-    <form class="search" action="/search" method="get" role="search" style="max-width:640px;margin:14px 0 0">
-      <input name="q" type="search" placeholder={`Address, transaction id, block height or hash${props.c.insc ? ', inscription id' : ''}`} aria-label={`Search ${props.c.name}`} autocomplete="off" spellcheck={false} />
+    <form class="search x-hero-search" action="/search" method="get" role="search">
+      <input name="q" type="search" placeholder={`Address, transaction id, block height or hash${c.insc ? ', inscription id' : ''}`} aria-label={`Search ${c.name}`} aria-describedby="search-hint" autocomplete="off" spellcheck={false} />
+      <button class="btn" type="submit">
+        Search
+      </button>
+      <p id="search-hint" class="small muted">
+        Try an address like{' '}
+        <a class="mono" href={`/address/${c.sample.address}`}>
+          {shortHash(c.sample.address, 8)}
+        </a>{' '}
+        or a block height.
+      </p>
     </form>
   );
 }
 
 // ---------- home ----------
 
-export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[]; insc: InscItem[] | null }) {
+export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[]; insc: InscItem[] | null; big: BigTxV[] | null; miners: MinerV[] | null }) {
   const { c, stats: s, blocks } = props;
   const latest = blocks[0];
+  const span = blocks.length > 1 ? (blocks[0].time - blocks[blocks.length - 1].time) / (blocks.length - 1) : 0;
+  const txs = blocks.reduce((n, b) => n + b.txCount, 0);
+  const folded = props.insc ? dedupeInscriptions(props.insc, 12) : null;
   return (
     <>
-      <section class="hero">
+      <section class="hero x-hero">
         <h1>{c.name} explorer</h1>
         <p class="lead">
-          Blocks, transactions and address balances for {c.name} ({c.ticker}){c.insc ? ', plus inscriptions by owner' : ''}. Free, fast and with a free JSON API.
+          Blocks, transactions, address balances{c.insc ? ', inscriptions' : ''} and the largest {c.ticker} moves, with a free JSON API.
         </p>
         <Search c={c} />
       </section>
+      <BlockRail blocks={blocks} />
       <div class="stats">
         <Stat label="Block height" value={<a href={`/block/${s.height}`}>{num(s.height)}</a>} sub={latest ? <>last block <Time ts={latest.time} /></> : undefined} />
-        <Stat label="Mempool" value={s.mempoolCount !== null ? `${num(s.mempoolCount)} txs` : 'unknown'} sub={s.mempoolBytes ? bytes(s.mempoolBytes) : undefined} />
-        {s.fees ? <Stat label="Fee rate" value={`${s.fees.fast.toFixed(1)} sat/vB`} sub={`next block · ${s.fees.hour.toFixed(1)} within an hour`} /> : null}
+        <Stat label="Mempool" value={s.mempoolCount !== null ? <a href="/mempool">{num(s.mempoolCount)} txs</a> : 'unknown'} sub={s.mempoolBytes ? bytes(s.mempoolBytes) : s.mempoolCount === 0 ? 'all confirmed' : undefined} />
+        {s.fees && s.fees.fast !== s.fees.hour ? <Stat label="Fee rate" value={`${s.fees.fast.toFixed(1)} sat/vB`} sub={`next block · ${s.fees.hour.toFixed(1)} within an hour`} /> : null}
         {s.difficulty ? <Stat label="Difficulty" value={compactLtc(s.difficulty * 1e8)} sub={s.hashrate ? hashrate(s.hashrate) : undefined} /> : null}
         {s.priceUsd ? <Stat label={`${c.ticker} price`} value={s.priceUsd < 0.01 ? '$' + s.priceUsd.toPrecision(3) : usd(s.priceUsd)} sub="from the data source" /> : null}
-        <Stat label="Block target" value={`${c.blockSeconds / 60} min`} sub={latest ? `${num(blocks.reduce((n, b) => n + b.txCount, 0))} txs in last ${blocks.length} blocks` : undefined} />
+        <Stat label="Block time" value={span ? `${(span / 60).toFixed(1)} min` : `${c.blockSeconds / 60} min`} sub={`target ${c.blockSeconds / 60} min · ${num(txs)} txs in ${blocks.length} blocks`} />
       </div>
-      <div class={props.insc ? 'grid-2' : ''}>
-        <Card title="Latest blocks" right={<a href="/blocks">All blocks →</a>}>
-          <BlocksTable blocks={blocks} c={c} compact />
+      <div class="grid-2">
+        <BigTxCard c={c} rows={props.big} />
+        <MinersCard rows={props.miners} />
+      </div>
+      {folded && c.insc ? (
+        <Card
+          title="Latest inscriptions"
+          right={
+            <span class="small">
+              <a href="/collections">Collections →</a>
+            </span>
+          }
+        >
+          {folded.shown.length ? (
+            <>
+              <InscTiles items={folded.shown} insc={c.insc} />
+              <p class="small muted x-mix">
+                Last {num(props.insc!.length)} inscribed: {folded.mix.map(([t, n]) => `${num(n)} ${t}`).join(', ')}. Runs of near-identical text mints are folded into one tile.
+              </p>
+            </>
+          ) : (
+            <p class="muted">Inscriptions are not available right now.</p>
+          )}
         </Card>
-        {props.insc && c.insc ? (
-          <Card title="Latest inscriptions">
-            {props.insc.length ? <InscGrid items={props.insc} insc={c.insc} /> : <p class="muted">Inscriptions are not available right now.</p>}
-          </Card>
-        ) : null}
-      </div>
+      ) : null}
     </>
   );
 }
@@ -248,12 +280,21 @@ export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[];
 export function BlocksPage(props: { c: ChainConf; blocks: XBlock[]; from: number | null }) {
   const { c, blocks } = props;
   const last = blocks[blocks.length - 1];
+  const empty = blocks.filter((b) => b.txCount <= 1).length;
   return (
     <>
       <div class="page-h">
         <h1>{c.name} blocks</h1>
-        <p class="muted">A new {c.name} block about every {c.blockSeconds >= 120 ? `${c.blockSeconds / 60} minutes` : 'minute'}, newest first.</p>
+        <p class="muted">
+          A new {c.name} block about every {c.blockSeconds >= 120 ? `${c.blockSeconds / 60} minutes` : 'minute'}, newest first. Waiting transactions are on the <a href="/mempool">mempool</a> page.
+        </p>
       </div>
+      {props.from === null ? <BlockRail blocks={blocks} /> : null}
+      {empty >= blocks.length / 2 && blocks.length ? (
+        <p class="small muted">
+          {num(empty)} of these {num(blocks.length)} blocks hold only the coinbase transaction (the miner's reward). That is normal for {c.name}: it is merge-mined with Litecoin, so blocks keep coming every minute even when nobody is sending {c.ticker}.
+        </p>
+      ) : null}
       <Card>
         <BlocksTable blocks={blocks} c={c} />
         <nav class="pager">
@@ -431,18 +472,32 @@ export function AddressPage(props: {
   tip: number;
   insc: { count: number; items: InscItem[] } | null;
   other?: Child;
+  rank?: { rank: number; balance: number } | null;
 }) {
   const { c, info: st, txs } = props;
   const a = st.address;
+  const hist = props.cursor ? [] : balanceHistory(st.balance, txs);
   return (
     <>
-      <div class="page-h">
-        <div class="kicker">
-          {c.name} address{props.kind ? ` · ${props.kind}` : ''}
+      <div class="page-h x-addr-h">
+        <Identicon seed={a} size={48} />
+        <div class="x-addr-t">
+          <div class="kicker">
+            {c.name} address{props.kind ? ` · ${props.kind}` : ''}
+            {props.rank ? (
+              <>
+                {' '}
+                <a class="chip x-rank" href={`/rich-list?page=${Math.ceil(props.rank.rank / RICH_PAGE)}#r${props.rank.rank}`} title={`Rank ${num(props.rank.rank)} on the ${c.name} rich list`}>
+                  Rank #{num(props.rank.rank)}
+                </a>
+              </>
+            ) : null}
+          </div>
+          <h1 class="mono break">
+            {a} <Copy text={a} />
+          </h1>
+          <QrCode text={a} label={`QR code for ${a}`} />
         </div>
-        <h1 class="mono break">
-          {a} <Copy text={a} />
-        </h1>
       </div>
       {props.other}
       <div class="stats">
@@ -453,6 +508,7 @@ export function AddressPage(props: {
         <Stat label="Transactions" value={num(st.txCount + st.pendingTxs)} />
         {props.insc ? <Stat label="Inscriptions" value={props.insc.count ? <a href={`/address/${a}/inscriptions`}>{num(props.insc.count)}</a> : '0'} sub="held now" /> : null}
       </div>
+      {hist.length ? <BalanceChart pts={hist} c={c} more={!!props.next} /> : null}
       {props.insc && props.insc.items.length && c.insc ? (
         <Card title="Inscriptions" right={props.insc.count > props.insc.items.length ? <a href={`/address/${a}/inscriptions`}>All {num(props.insc.count)} →</a> : undefined}>
           <InscGrid items={props.insc.items} insc={c.insc} />
@@ -609,6 +665,11 @@ export function ApiDocs(props: { c: ChainConf; origin: string }) {
     ['/api/v1/address/{address}', 'Balance, total received and sent, transaction count.'],
     ['/api/v1/address/{address}/txs?after={cursor}', 'Transaction history, newest first, 25 per page. Pass next from the previous page as after.'],
     ...(c.insc ? ([['/api/v1/address/{address}/inscriptions?page=1', 'Inscriptions held by an address, 24 per page.'], ['/api/v1/inscription/{id}', 'Inscription metadata.']] as [string, string][]) : []),
+    ['/api/v1/richlist?page=1', `Rich list, 100 addresses per page, with the total, when it was updated and the distribution summary.${c.id === 'bells' ? ' Empty for Bellscoin until a full holder index exists.' : ''}`],
+    ['/api/v1/top-txs?range=24h', 'Largest transactions by total output, range 24h or 7d.'],
+    ['/api/v1/miners?range=7d', 'Coinbase payout addresses by blocks found, range 7d or 30d, with share in percent.'],
+    ['/api/v1/stats/daily?days=30', 'Daily transactions, volume, blocks, difficulty and hashrate, up to 365 days (UTC).'],
+    ...(c.insc ? ([['/api/v1/collections', 'Inscription collections with supply and owner counts.']] as [string, string][]) : []),
   ];
   const sample = (p: string) =>
     p
@@ -638,7 +699,7 @@ export function ApiDocs(props: { c: ChainConf; origin: string }) {
           </tbody>
         </table>
         <p class="small muted">
-          Base URL: <span class="mono">{props.origin}</span>. Data comes from {c.sources}. Need Litecoin or Dogecoin data too? See the{' '}
+          Every endpoint answers GET with <span class="mono">Access-Control-Allow-Origin: *</span>. List endpoints are cached for up to a minute. Base URL: <span class="mono">{props.origin}</span>. Data comes from {c.sources}. Need Litecoin or Dogecoin data too? See the{' '}
           <a href="/developers" data-root>
             ScryptScan developer docs
           </a>
@@ -668,6 +729,14 @@ export function AboutText(props: { c: ChainConf }) {
         check it against a node or another explorer.
       </p>
       {c.insc ? <p>Inscriptions, their previews and their content come from Nintondo's inscription index and content host. Inscription content is user made and not reviewed by this site.</p> : null}
+      <p>
+        The rich list, largest transactions, miner shares and daily stats come from this site's own indexer, which reads new blocks from the same sources every few minutes and stores the results.{' '}
+        {c.id === 'bells'
+          ? 'A complete Bellscoin holder list needs a dedicated node with an address index, which is planned; until then the rich list page explains the gap instead of showing a partial ranking.'
+          : c.id === 'dingo'
+            ? 'The Dingocoin rich list and distribution are read from the Dingocoin Explorer.'
+            : 'The holder index is built by replaying the chain from the first block.'}
+      </p>
       <p>
         There is a free <a href="/api">{c.ticker} JSON API</a> with the same data.
       </p>

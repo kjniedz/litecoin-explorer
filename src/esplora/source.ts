@@ -474,7 +474,7 @@ export function sourceFor(c: ChainConf, ctx?: Ctx): Source {
 
 // ---------- inscriptions (Nintondo, Bellscoin and Pepecoin) ----------
 
-export interface InscItem { id: string; number: number; file_type: string; created: number }
+export interface InscItem { id: string; number: number; file_type: string; created: number; collection?: { name?: string; slug?: string; meta?: { name?: string } } | null }
 export interface InscInfo extends InscItem {
   mime: string;
   file_size: number;
@@ -501,4 +501,44 @@ export async function inscriptionText(i: InscConf, id: string, ctx?: Ctx): Promi
     (t) => t.slice(0, 20_000),
     () => null,
   );
+}
+
+export interface LiveCollection { slug: string; name: string; supply: number | null; owners: number | null; first: number | null; created: number | null }
+
+/** Nintondo's collection registry (used when the indexer has not stored collections yet). */
+export async function collectionsLive(i: InscConf, ctx?: Ctx): Promise<LiveCollection[]> {
+  const r = await json<{ collections?: { slug: string; name: string; supply?: number; owners?: number; numbers?: number[]; created?: number }[] }>([i.search], '/pub/collections', { ttl: 3600, ctx, timeout: 6000 });
+  return (r.collections ?? [])
+    .filter((c) => c && typeof c.slug === 'string' && typeof c.name === 'string')
+    .map((c) => ({ slug: c.slug, name: c.name, supply: c.supply ?? null, owners: c.owners ?? null, first: c.numbers?.[0] ?? null, created: c.created ?? null }));
+}
+
+/** Inscriptions in one collection, newest first. */
+export async function collectionItems(i: InscConf, slug: string, page: number, size: number, ctx?: Ctx): Promise<{ count: number; pages: number; items: InscItem[] }> {
+  const r = await json<{ count: number; pages: number; inscriptions: InscItem[] }>([i.search], `/pub/search?collection=${encodeURIComponent(slug)}&page_size=${size}&page=${page}`, { ttl: 300, ctx, timeout: 6000 });
+  return { count: r.count ?? 0, pages: r.pages ?? 0, items: r.inscriptions ?? [] };
+}
+
+// ---------- mempool ----------
+
+export interface XMempool {
+  count: number | null;
+  bytes: number | null;
+  totalFee: number | null;
+  fees: XStats['fees'];
+  /** Recently broadcast transactions, newest first (some may already be in a block). */
+  recent: { txid: string; fee: number; vsize: number; value: number }[];
+}
+
+export async function mempoolOf(c: ChainConf, src: Source, ctx?: Ctx): Promise<XMempool> {
+  if (c.kind !== 'esplora') {
+    const s = await src.stats();
+    return { count: s.mempoolCount, bytes: s.mempoolBytes, totalFee: null, fees: s.fees, recent: [] };
+  }
+  const [mp, recent, s] = await Promise.all([
+    json<{ count: number; vsize: number; total_fee: number }>(c.bases, '/mempool', { ttl: 15, ctx }).catch(() => null),
+    json<{ txid: string; fee: number; vsize: number; value: number }[]>(c.bases, '/mempool/recent', { ttl: 15, ctx }).catch(() => []),
+    src.stats().catch(() => null),
+  ]);
+  return { count: mp?.count ?? null, bytes: mp?.vsize ?? null, totalFee: mp?.total_fee ?? null, fees: s?.fees ?? null, recent: Array.isArray(recent) ? recent.slice(0, 25) : [] };
 }
