@@ -24,7 +24,7 @@ export function HubPage(props: { coins: HubCoin[]; site: string }) {
   return (
     <>
       <section class="hero">
-        <h1>Litecoin and Dogecoin rich lists and explorer</h1>
+        <h1>Explorers for Litecoin and the merge-mined Scrypt chains</h1>
         <p class="lead">
           {props.site} ranks the biggest addresses on the Scrypt chains, labels who owns them and tracks every block. Paste any address, transaction id or block into the search box and it finds the right chain.
         </p>

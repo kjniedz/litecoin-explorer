@@ -24,7 +24,7 @@ export const FAQ: [string, string][] = [
   ['What is MWEB?', 'The MimbleWimble Extension Block, an optional privacy layer on Litecoin. Coins moved into MWEB (peg-ins) and out of it (peg-outs) are public, but balances and transfers inside it are not. ScryptScan tracks the total held in MWEB and every peg-in and peg-out.'],
   ['What is the MCP server?', 'A Model Context Protocol endpoint that lets AI assistants such as Claude look up rich lists, labels, addresses, transactions and blocks directly. It is free and read-only.'],
   ['How do I add or correct a label?', 'Open the address and use the label form, or suggest a correction on an existing label. Submissions are public and other visitors can vote on them.'],
-  ['Which chains are supported?', 'Litecoin and Dogecoin today. More Scrypt chains, starting with merged-mined coins, are planned.'],
+  ['Which chains are supported?', 'Litecoin (litecoinscan.com), Dogecoin (dogecoinscan.com), Bellscoin (bellscoinscan.com), Pepecoin (pepecoinscan.com) and Dingocoin (dingocoinscan.com), plus LitVM (litvmscan.com) when its mainnet launches. The merge-mining dashboard also tracks Luckycoin, Junkcoin, Shibacoin, TrumPOW and CraftCoin.'],
 ];
 
 export function AboutPage(props: { donate: { ltc?: string; doge?: string } }) {
@@ -33,7 +33,7 @@ export function AboutPage(props: { donate: { ltc?: string; doge?: string } }) {
     <div class="narrow prose">
       <section class="hero">
         <h1>About ScryptScan</h1>
-        <p class="lead">ScryptScan is a free explorer for the Scrypt proof of work chains, starting with Litecoin and Dogecoin. It answers the questions a plain block explorer does not: who holds the most coins, who those addresses belong to, and where the money is moving.</p>
+        <p class="lead">ScryptScan is a free explorer for the Scrypt proof of work chains, with its own site for each chain: LitecoinScan, DogecoinScan, BellscoinScan, PepecoinScan, DingocoinScan and LitVMScan. It answers the questions a plain block explorer does not: who holds the most coins, who those addresses belong to, and where the money is moving.</p>
       </section>
       <Card title="What you can do here">
         <ul class="ticks">

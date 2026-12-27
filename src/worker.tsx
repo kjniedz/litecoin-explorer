@@ -250,7 +250,7 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   if (p === '/mcp' || p === '/mcp/') return mcpFetch(req, env, ctx);
   if (p === '/') {
     const coins = await Promise.all(COIN_IDS.map((id) => hubCoin(env, id, ctx)));
-    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} />, { jsonld: ORG_LD(env), title: 'Litecoin and Dogecoin Rich List, Labels and Explorer' });
+    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} />, { jsonld: ORG_LD(env), title: 'Scrypt Chain Explorers: Litecoin, Dogecoin, Bellscoin, Pepecoin, Dingocoin' });
   }
   if (p === '/search') return hubSearch(env, (url.searchParams.get('q') ?? '').trim(), ctx);
   if (MINING_PATHS.includes(p)) return miningRoute(p, url, { db: env.DB_LTC, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
@@ -303,7 +303,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
   if (p === '/about') {
     const faq = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) };
     return hubPage(env, p, 'About', <AboutPage donate={donate} />, {
-      description: 'ScryptScan is a free explorer for Litecoin and Dogecoin: rich lists, an open address label registry, live blocks, a free API and an MCP server.',
+      description: 'ScryptScan runs a family of free explorers for Litecoin and the merge-mined Scrypt chains: LitecoinScan, DogecoinScan, BellscoinScan, PepecoinScan, DingocoinScan and LitVMScan, with rich lists, address labels, whale alerts, a free API and an MCP server.',
       jsonld: [faq],
       crumbs: [['Home', '/'], ['About', '/about']],
     });

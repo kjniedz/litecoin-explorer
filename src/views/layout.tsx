@@ -326,7 +326,7 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
   const { meta } = props;
   const id = meta.siteId ?? 'hub';
   const site = SITES[id];
-  const desc = meta.description ?? (id === 'hub' ? 'Litecoin and Dogecoin rich lists, open address labels and block explorers, with a free API and an MCP server.' : site.tagline);
+  const desc = meta.description ?? (id === 'hub' ? 'Explorers, rich lists, address labels and whale alerts for Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin, with a free API and an MCP server.' : site.tagline);
   if (id !== 'hub') return <SiteLayout meta={meta} desc={desc}>{props.children}</SiteLayout>;
   return (
     <html lang="en" data-coin="hub">
