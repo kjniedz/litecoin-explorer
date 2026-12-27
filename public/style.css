@@ -37,9 +37,9 @@
 :root[data-coin='pep'] { --accent: #2f8a46; --accent-2: #45a85d; --accent-soft: #e3f4e7; }
 :root[data-theme='dark'][data-coin='pep'] { --accent: #5cc479; --accent-2: #7fd696; --accent-soft: #14281b; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light'])[data-coin='pep'] { --accent: #5cc479; --accent-2: #7fd696; --accent-soft: #14281b; } }
-:root[data-coin='dingo'] { --accent: #a85a17; --accent-2: #cf7a2e; --accent-soft: #fbeedf; }
-:root[data-theme='dark'][data-coin='dingo'] { --accent: #e8964d; --accent-2: #f0ae70; --accent-soft: #2c2015; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme='light'])[data-coin='dingo'] { --accent: #e8964d; --accent-2: #f0ae70; --accent-soft: #2c2015; } }
+:root[data-coin='dingo'] { --accent: #0b7480; --accent-2: #119fae; --accent-soft: #e0f3f5; }
+:root[data-theme='dark'][data-coin='dingo'] { --accent: #3cc4d2; --accent-2: #6dd5df; --accent-soft: #10272c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light'])[data-coin='dingo'] { --accent: #3cc4d2; --accent-2: #6dd5df; --accent-soft: #10272c; } }
 :root[data-coin='litvm'] { --accent: #5a4fcf; --accent-2: #7b70e6; --accent-soft: #ecebfc; }
 :root[data-theme='dark'][data-coin='litvm'] { --accent: #8c83f0; --accent-2: #a9a2f5; --accent-soft: #1d1b36; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light'])[data-coin='litvm'] { --accent: #8c83f0; --accent-2: #a9a2f5; --accent-soft: #1d1b36; } }
@@ -82,11 +82,9 @@ h3 { font-size: 1rem; margin: 0 0 .6rem; }
 .top-in { display: flex; align-items: center; gap: 16px; height: 62px; }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; color: var(--ink); white-space: nowrap; flex: none; }
 .brand:hover { text-decoration: none; }
-.logo { display: block; flex: none; border-radius: 8px; }
+.logo { display: block; flex: none; }
 .wordmark { font-size: 1.12rem; letter-spacing: -.01em; font-weight: 750; }
-.wordmark b { color: #c99a12; font-weight: inherit; }
-:root[data-theme='dark'] .wordmark b { color: #e2b93b; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .wordmark b { color: #e2b93b; } }
+.wordmark b { color: var(--accent); font-weight: inherit; }
 .search { flex: 1; max-width: 440px; min-width: 160px; }
 .search input {
   width: 100%; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit;
@@ -329,12 +327,6 @@ details.raw summary { cursor: pointer; font-weight: 600; }
   .wrap { padding: 0 14px; }
 }
 
-/* Dogecoin deployment */
-html[data-coin='doge'] { --accent: #8a6d1f; --accent-2: #c2a633; --accent-soft: #f8f1dc; }
-@media (prefers-color-scheme: dark) {
-  html[data-coin='doge']:not([data-theme='light']) { --accent: #d4b44a; --accent-2: #e2c766; --accent-soft: #2a2412; }
-}
-html[data-coin='doge'][data-theme='dark'] { --accent: #d4b44a; --accent-2: #e2c766; --accent-soft: #2a2412; }
 .nav a.sister { border: 1px solid var(--line); }
 .label-main { min-width: 0; overflow-wrap: anywhere; }
 
