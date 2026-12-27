@@ -53,7 +53,9 @@
     "SITE_NAME": "ScryptScan",
     "SITE_URL": "https://scryptscan.com",
     "DONATE_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p",
-    "PAY_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p"
+    "PAY_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p",
+    "DONATE_DOGE": "DDRoTchBFhDvyBXABNTvTpc2RySvGpngzY",
+    "PAY_DOGE": "DDRoTchBFhDvyBXABNTvTpc2RySvGpngzY"
   },
   "env": {
     // The old Dogecoin-only Worker: redirects everything to dogecoinscan.com
