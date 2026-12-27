@@ -756,3 +756,6 @@ a.st:hover { text-decoration: none; border-color: var(--accent-2); }
 .ct-row { min-height: 30px; }
 .nb-bar { display: block; }
 @media (max-width: 760px) { .tbl.dist th, .tbl.dist td { padding: 8px 4px; font-size: var(--fs-sm); } }
+/* mined cubes: accent deepening toward the bottom keeps white text readable on light accents */
+.cube.mined { background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #000)); }
+.st-v .amt { white-space: normal; overflow-wrap: anywhere; }

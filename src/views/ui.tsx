@@ -513,7 +513,7 @@ export function BlockRail(props: { pending?: RailPending[]; mined: RailMined[]; 
             </div>
           ) : props.nextSince ? (
             <div class="rail-side pending">
-              <div class="cube pend fee-0 next">
+              <div class="cube next">
                 <span class="cube-in">
                   <span class="cube-k">Next block</span>
                   <b class="cube-v" data-since={props.nextSince}>
