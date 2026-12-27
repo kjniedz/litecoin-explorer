@@ -346,8 +346,10 @@ export function MwebBlocksPage(props: { rows: MwebBlockRow[]; before: number | n
 
 /** The MWEB part of a canonical block page. */
 export function MwebBlockSection(props: { d: MwebBlockDetail; labels: Map<string, Label[]> }) {
-  const m = props.d.mweb;
-  if (!props.d.mwebPresent || !m) return null;
+  const raw = props.d.mweb;
+  if (!props.d.mwebPresent || !raw) return null;
+  // The upstream omits empty lists on some blocks: default them so the page never 500s.
+  const m = { ...raw, kernels: raw.kernels ?? [], inputs: raw.inputs ?? [], outputs: raw.outputs ?? [] };
   const pegins = props.d.canonicalPegins ?? [];
   const pegouts = props.d.hogEx?.pegoutOutputs ?? [];
   return (

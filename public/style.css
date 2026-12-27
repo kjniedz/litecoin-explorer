@@ -734,3 +734,15 @@ a.st:hover { text-decoration: none; border-color: var(--accent-2); }
 @media (max-width: 760px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
 .grid-2 > *, .grid-main > * { min-width: 0; }
 @media (max-width: 760px) { .tx-io { grid-template-columns: minmax(0, 1fr); } .io li > .addr-wrap { flex: 1; } }
+/* cubes keep white text readable: pending deepens its fee color, dark mode deepens the accent */
+.cube.pend { background: linear-gradient(160deg, var(--f), color-mix(in srgb, var(--f) 78%, #000)); }
+:root[data-theme='dark'] .cube.mined { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 66%, #0b1220), color-mix(in srgb, var(--accent) 46%, #0b1220)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .cube.mined { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 66%, #0b1220), color-mix(in srgb, var(--accent) 46%, #0b1220)); } }
+/* home pages carry their own big search: drop the header copy on phones */
+@media (max-width: 760px) { body:has(.search-hero) .top .search { display: none; } }
+/* light accents in dark mode need dark text on filled buttons */
+:root[data-theme='dark'] .btn:not(.ghost):not(.danger), :root[data-theme='dark'] .filters > a.on, :root[data-theme='dark'] .pager strong, :root[data-theme='dark'] .tx-filter button.on { color: #0b1220; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .btn:not(.ghost):not(.danger), :root:not([data-theme='light']) .filters > a.on, :root:not([data-theme='light']) .pager strong, :root:not([data-theme='light']) .tx-filter button.on { color: #0b1220; }
+}
+@media (max-width: 760px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); } .stats .st-v { font-size: 1.1rem; } }
