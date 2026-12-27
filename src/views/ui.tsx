@@ -740,7 +740,7 @@ export function RetryCard(props: { status?: number; title?: string; body?: Child
           Home
         </a>
       </div>
-      {props.status ? <p class="small muted">Status {props.status}{props.status >= 500 ? ', upstream error' : ''}</p> : null}
+      {props.status ? <p class="small muted">Status {props.status}{props.status === 500 ? ', server error' : props.status > 500 ? ', upstream error' : ''}</p> : null}
       {props.requestId ? (
         <p class="small muted">
           Request id <code class="mono">{props.requestId}</code>. Include it if you <a href="/contact" data-hub>report the problem</a>.
