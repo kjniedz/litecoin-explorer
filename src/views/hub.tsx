@@ -50,7 +50,7 @@ function price(v: number): string {
 
 function ChainTile(props: { id: SiteId; price: number | null; height: number | null; extra?: string; status: 'live' | 'stale' | 'down' | 'soon' }) {
   const site = SITES[props.id];
-  const statusText = { live: 'Live', stale: 'Cached', down: 'Unavailable', soon: 'Coming soon' }[props.status];
+  const statusText = { live: 'Live', stale: 'Cached', down: 'Unavailable', soon: 'Soon' }[props.status];
   return (
     <a class="chain-tile" href={`/${props.id}`} style={`--c:${site.accent}`}>
       <div class="ct-h">

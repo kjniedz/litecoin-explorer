@@ -101,7 +101,7 @@ function Head(props: { meta: PageMeta; fullTitle: string; desc: string; coin: st
       <link rel="icon" href={`/favicon${sfx}.svg?v=${ASSET_V}`} type="image/svg+xml" />
       <link rel="apple-touch-icon" href={`/apple-touch-icon${sfx}.png?v=${ASSET_V}`} />
       <link rel="manifest" href={`/site${sfx}.webmanifest`} />
-      <link rel="search" type="application/opensearchdescription+xml" title={brand} href="/opensearch.xml" />
+      {props.coin === 'litvm' ? null : <link rel="search" type="application/opensearchdescription+xml" title={brand} href={`/opensearch${sfx}.xml`} />}
       <link rel="stylesheet" href={`/style.css?v=${ASSET_V}`} />
       {raw(`<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>`)}
       <script src={`/app.js?v=${ASSET_V}`} defer></script>
@@ -139,6 +139,9 @@ function ThemeButton() {
     </button>
   );
 }
+
+/** Footer links that only exist on the hub About page, so they always go to the hub (data-hub). */
+const HUB_ONLY = new Set(['/about#faq', '/about#donate']);
 
 /** Every link in the footer is absolute from the site root (data-root keeps the per-coin prefixer away). */
 function Footer(props: { meta: PageMeta }) {
@@ -196,7 +199,8 @@ function Footer(props: { meta: PageMeta }) {
   const own = (meta.nav ?? []).filter(([href]) => href !== '/' && href !== '/about');
   if (site.id !== 'hub' && site.id !== 'ltc' && site.id !== 'doge' && own.length >= 3) {
     cols.splice(1, 1);
-    cols.unshift([site.chain, own.map(([href, label]) => [href, label] as [string, string])]);
+    // Prefixed with the site id so resolveLink keeps them on this domain instead of sending them to the hub.
+    cols.unshift([site.chain, own.map(([href, label]) => [`/${site.id}${href}`, label] as [string, string])]);
   }
   const d = meta.donate ?? {};
   return (
@@ -220,11 +224,18 @@ function Footer(props: { meta: PageMeta }) {
           {cols.map(([h, links]) => (
             <nav class="foot-col" aria-label={h}>
               <div class="foot-h">{h}</div>
-              {links.map(([href, label]) => (
-                <a href={href} data-root>
-                  {label}
-                </a>
-              ))}
+              {links.map(([href, label]) =>
+                // FAQ and Donate only exist on the hub About page, so they always go to the hub.
+                HUB_ONLY.has(href) ? (
+                  <a href={href} data-hub>
+                    {label}
+                  </a>
+                ) : (
+                  <a href={href} data-root>
+                    {label}
+                  </a>
+                ),
+              )}
             </nav>
           ))}
         </div>
@@ -347,7 +358,7 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
       <body>
         <header class="top">
           <div class="wrap top-in">
-            <a class="brand" href="/" aria-label={`${meta.brand ?? BRAND} home`}>
+            <a class="brand" href="/" data-root aria-label={`${meta.brand ?? BRAND} home`}>
               <Logo />
               <Wordmark />
             </a>
@@ -369,15 +380,15 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
               <details class="more">
                 <summary class={meta.path === '/merge-mining' || meta.path === '/calculator' || meta.path === '/tracker' ? 'on' : ''}>Mining</summary>
                 <div class="more-menu">
-                  <a href="/merge-mining">Merge mining</a>
-                  <a href="/calculator">Calculator</a>
-                  <a href="/tracker">Payout tracker</a>
+                  <a href="/merge-mining" data-root>Merge mining</a>
+                  <a href="/calculator" data-root>Calculator</a>
+                  <a href="/tracker" data-root>Payout tracker</a>
                 </div>
               </details>
               <a href="/wallet/" data-root>
                 Wallet
               </a>
-              <a href="/developers" class={meta.path.startsWith('/developers') || meta.path.startsWith('/pricing') || meta.path.startsWith('/mcp') ? 'on' : ''}>
+              <a href="/developers" data-root class={meta.path.startsWith('/developers') || meta.path.startsWith('/pricing') || meta.path.startsWith('/mcp') ? 'on' : ''}>
                 Developers
               </a>
               <a href="/about" class={meta.path.startsWith('/about') ? 'on' : ''}>
@@ -414,7 +425,7 @@ function SiteLayout(props: { meta: PageMeta; desc: string; children: Child }) {
             </a>
             {meta.hideSearch ? null : (
               <form class="search" action="/search" method="get" role="search">
-                <input name="q" type="search" value={meta.q ?? ''} placeholder={`Search ${site.chain}: address, tx or block`} aria-label="Search" autocomplete="off" spellcheck={false} />
+                <input name="q" type="search" value={meta.q ?? ''} placeholder="Search address, tx or block" aria-label={`Search ${site.chain}`} autocomplete="off" spellcheck={false} />
               </form>
             )}
             <nav class="nav" aria-label="Main">

@@ -477,7 +477,8 @@ export const blockchair: ChainApi = {
   address: async (a, ctx) => {
     const d = await bj<Record<string, { address: { balance: number; received: number; spent: number; output_count: number; unspent_output_count: number; transaction_count: number | null } }>>(`/dashboards/address/${a}?limit=0`, 30, ctx);
     const x = d[a]?.address;
-    if (!x || (!x.output_count && !x.received)) throw new NotFound(a);
+    // Blockchair rejects a malformed address (400, NotFound); a valid one that was never used comes back zeroed.
+    if (!x) throw new NotFound(a);
     return {
       address: a,
       // Blockchair leaves transaction_count null on very busy addresses; the route fills it from the rich list.

@@ -735,7 +735,8 @@ a.st:hover { text-decoration: none; border-color: var(--accent-2); }
   .qr-panel { position: fixed; left: 50%; top: 50%; right: auto; transform: translate(-50%, -50%); width: min(300px, calc(100vw - 40px)); }
   .chain-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.ah-facts dd .amt { white-space: normal; overflow-wrap: anywhere; }
+/* The number stays in one piece; only the space before the unit may wrap. */
+.ah-facts dd .amt { white-space: normal; overflow-wrap: normal; }
 .ah-facts dd .muted { display: block; font-weight: 400; }
 .tc-plot, .tc-x { margin-left: var(--yw, 62px); }
 @media (max-width: 760px) { .tc-plot, .tc-x { margin-left: calc(var(--yw, 62px) - 6px); } }
@@ -769,7 +770,7 @@ a.st:hover { text-decoration: none; border-color: var(--accent-2); }
 @media (max-width: 760px) { .tbl.dist th, .tbl.dist td { padding: 8px 4px; font-size: var(--fs-sm); } }
 /* mined cubes: accent deepening toward the bottom keeps white text readable on light accents */
 .cube.mined { background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #000)); }
-.st-v .amt { white-space: normal; overflow-wrap: anywhere; }
+.st-v .amt { white-space: normal; overflow-wrap: normal; }
 
 /* Integration fixes: phone chart axis keeps three labels so long dates never collide; rank badge
    uses dark text on the bright dark-mode accents, matching the filled buttons above. */
@@ -837,3 +838,38 @@ a.st:hover { text-decoration: none; border-color: var(--accent-2); }
   .tbl.rich td.r .amt .frac { display: none; }
   .tbl.rich th, .tbl.rich td { padding-left: 6px; padding-right: 6px; }
 }
+
+/* Review fixes: phone address amounts shrink instead of breaking, hub tiles wrap the status pill
+   under the price, and the small inline buttons match the inputs beside them. */
+@media (max-width: 420px) { .ah-facts dd .amt { font-size: .92em; } .ah-facts dd .amt .frac { font-size: .8em; } }
+.ct-row { flex-wrap: wrap; row-gap: 4px; }
+.ct-price { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .ct-price { font-size: var(--fs-md); } .ct-price.none { font-size: var(--fs-sm); } }
+.api-tbl td.mono { overflow-wrap: anywhere; word-break: break-word; }
+@media (max-width: 520px) { .api-tbl tr { display: grid; } .api-tbl td { border-bottom: 0; padding-bottom: 2px; } .api-tbl td + td { padding-top: 0; padding-bottom: 10px; border-bottom: 1px solid var(--line); } }
+/* inline forms: inputs, selects and their submit button share one height */
+form.inline input, form.inline select, form.inline .btn, .rank-jump input, .rank-jump .btn, .mm-form input, .mm-form select, .mm-form .btn { box-sizing: border-box; height: 38px; }
+form.inline .btn, .rank-jump .btn, .mm-form .btn { padding: 0 14px; font-size: .88rem; line-height: 1; }
+form.inline, .rank-jump { align-items: stretch; }
+.rank-jump input { padding: 0 10px; border-radius: 8px; }
+/* About pages: space between the lead and the first heading, and family cards of one height */
+.narrow > .lead { margin-bottom: var(--sp-5); }
+.fam-grid { grid-auto-rows: 1fr; }
+/* DOGE and PEP accents are too light for white cube text: deepen them (at least 4.5:1 at the top stop) */
+:root[data-coin='doge'] .cube.mined, :root[data-coin='pep'] .cube.mined { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 75%, #0b1220), color-mix(in srgb, var(--accent) 58%, #0b1220)); }
+:root[data-theme='dark'][data-coin='doge'] .cube.mined, :root[data-theme='dark'][data-coin='pep'] .cube.mined { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 55%, #0b1220), color-mix(in srgb, var(--accent) 42%, #0b1220)); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light'])[data-coin='doge'] .cube.mined, :root:not([data-theme='light'])[data-coin='pep'] .cube.mined { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 55%, #0b1220), color-mix(in srgb, var(--accent) 42%, #0b1220)); }
+}
+/* scrollable header nav: a sticky fade on the right edge reads as "more this way" (a pseudo element,
+   not a mask, so the fixed More menu is not clipped) */
+.nav::after { content: none; }
+@media (max-width: 760px) {
+  .nav::after { content: ''; position: sticky; right: -14px; flex: none; width: 32px; min-height: 30px; margin-left: -20px; align-self: stretch; pointer-events: none; background: linear-gradient(to right, transparent, var(--panel) 80%); }
+}
+@media (max-width: 1240px) {
+  :root[data-coin='bells'] .nav::after, :root[data-coin='pep'] .nav::after, :root[data-coin='dingo'] .nav::after { content: ''; position: sticky; right: -6px; flex: none; width: 32px; min-height: 30px; margin-left: -20px; align-self: stretch; pointer-events: none; background: linear-gradient(to right, transparent, var(--panel) 80%); }
+}
+.ent-name { display: inline-flex; align-items: baseline; gap: 4px; }
+@media (max-width: 480px) { .ent-tbl td.r .amt .frac { display: none; } .ent-tbl th:last-child { white-space: normal; } }
+@media (max-width: 480px) { .ent-addrs td.r .amt .frac { display: none; } }

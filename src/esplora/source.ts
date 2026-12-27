@@ -2,6 +2,7 @@
 // (XBlock, XTx, XAddress), whatever the upstream: Nintondo Esplora for Bellscoin and Pepecoin, the
 // Dingocoin Explorer REST API for Dingocoin. Upstream calls go through the edge cache with short
 // TTLs for moving data (tip, mempool, addresses) and long ones for confirmed blocks and transactions.
+import { coinsToUnits } from '../lib/units';
 import type { ChainConf, InscConf } from './config';
 
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
@@ -51,6 +52,8 @@ export interface XAddress {
   utxos: number | null;
   pending: number;
   pendingTxs: number;
+  /** Exact base units as strings when the upstream sends decimal strings (Dingocoin passes 2^53). */
+  exact?: { balance: string; received: string; sent: string };
 }
 export interface XStats {
   height: number;
@@ -85,13 +88,53 @@ interface GetOpts {
   post?: string; // JSON body for POST
 }
 
+/** Hosts that answered 429, and until when (ms) we leave them alone. Per isolate; the edge cache shares it per colo. */
+const backoff = new Map<string, number>();
+const STALE_TTL = 86400; // a last-good copy kept a day, served while the upstream rate limits us
+
+const hostOf = (base: string) => {
+  try {
+    return new URL(base).host;
+  } catch {
+    return base;
+  }
+};
+const backoffKey = (host: string) => new Request('https://esplora-cache.internal/backoff/' + encodeURIComponent(host));
+
+async function backedOff(host: string): Promise<boolean> {
+  const until = backoff.get(host) ?? 0;
+  if (until > Date.now()) return true;
+  const hit = await caches.default.match(backoffKey(host)).catch(() => undefined);
+  if (!hit) return false;
+  backoff.set(host, Number(await hit.text()) || Date.now() + 30_000);
+  return (backoff.get(host) ?? 0) > Date.now();
+}
+
+function noteBackoff(host: string, res: Response, ctx?: Ctx) {
+  const ra = Number(res.headers.get('retry-after'));
+  const secs = Math.min(300, Math.max(15, Number.isFinite(ra) && ra > 0 ? ra : 30));
+  const until = Date.now() + secs * 1000;
+  backoff.set(host, until);
+  const put = caches.default.put(backoffKey(host), new Response(String(until), { headers: { 'cache-control': `public, max-age=${secs}` } })).catch(() => {});
+  if (ctx) ctx.waitUntil(put);
+}
+
 async function get(bases: string[], path: string, o: GetOpts): Promise<string> {
   const cache = caches.default;
-  const key = new Request('https://esplora-cache.internal/' + encodeURIComponent(bases[0] + path + (o.post ? '#' + o.post : '')));
+  const id = encodeURIComponent(bases[0] + path + (o.post ? '#' + o.post : ''));
+  const key = new Request('https://esplora-cache.internal/' + id);
+  const staleKey = new Request('https://esplora-cache.internal/stale/' + id);
   const hit = await cache.match(key).catch(() => undefined);
   if (hit) return hit.text();
+  const stale = async () => (await cache.match(staleKey).catch(() => undefined))?.text() ?? null;
   let last: unknown = null;
   for (const base of bases) {
+    const host = hostOf(base);
+    // Rate limited a moment ago: do not add to it. The last good copy (or the next base) answers.
+    if (await backedOff(host)) {
+      last = new Error(`upstream 429 (backing off ${host})`);
+      continue;
+    }
     let res: Response;
     try {
       res = await fetch(base + path, {
@@ -106,6 +149,7 @@ async function get(bases: string[], path: string, o: GetOpts): Promise<string> {
     }
     // A 400 or 404 is the chain's answer (bad or unknown id), not an outage: no fallback.
     if (res.status === 400 || res.status === 404) throw new NotFound((await res.text()).slice(0, 200));
+    if (res.status === 429) noteBackoff(host, res, o.ctx);
     if (!res.ok) {
       last = new Error(`upstream ${res.status}`);
       continue;
@@ -113,12 +157,18 @@ async function get(bases: string[], path: string, o: GetOpts): Promise<string> {
     const text = (await res.text()).trim();
     const ttl = typeof o.ttl === 'function' ? o.ttl(text) : o.ttl;
     if (ttl > 0) {
-      const put = cache.put(key, new Response(text, { headers: { 'cache-control': `public, max-age=${ttl}` } })).catch(() => {});
+      const put = Promise.all([
+        cache.put(key, new Response(text, { headers: { 'cache-control': `public, max-age=${ttl}` } })),
+        // Short-lived answers also get a day-long last-good copy for when the upstream rate limits us.
+        ttl < STALE_TTL ? cache.put(staleKey, new Response(text, { headers: { 'cache-control': `public, max-age=${STALE_TTL}` } })) : null,
+      ]).catch(() => {});
       if (o.ctx) o.ctx.waitUntil(put);
       else await put;
     }
     return text;
   }
+  const old = await stale();
+  if (old !== null) return old;
   throw new Upstream(`data source unavailable (${String(last)})`);
 }
 
@@ -423,10 +473,11 @@ function dingoSource(c: ChainConf, ctx?: Ctx): Source {
     },
     async block(id) {
       if (!/^\d{1,9}$/.test(id) && !HEX64.test(id)) throw new NotFound(id);
-      return dBlock(await dj<any>(`/blocks/${id.toLowerCase()}`, 120));
+      // A block by hash never changes; by height it can (reorgs), so that stays short.
+      return dBlock(await dj<any>(`/blocks/${id.toLowerCase()}`, HEX64.test(id) ? 86400 : 120));
     },
     async blockTxs(b, pg) {
-      const d = await dj<{ transactions: any[] }>(`/blocks/${b.hash}/transactions?limit=25&offset=${(pg - 1) * 25}`, 3600);
+      const d = await dj<{ transactions: any[] }>(`/blocks/${b.hash}/transactions?limit=25&offset=${(pg - 1) * 25}`, 86400);
       return { txs: await Promise.all(d.transactions.map((t) => dTx(t, c))), pageSize: 25 };
     },
     async tx(id) {
@@ -449,7 +500,18 @@ function dingoSource(c: ChainConf, ctx?: Ctx): Source {
     async address(a) {
       try {
         const d = await dj<any>(`/addresses/${a}`, 20);
-        return { address: d.address ?? a, balance: sats(d.balance), received: sats(d.totalReceived), sent: sats(d.totalSent), txCount: d.txCount ?? 0, utxos: null, pending: 0, pendingTxs: 0 };
+        const ex = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? coinsToUnits(v) : '0');
+        return {
+          address: d.address ?? a,
+          balance: sats(d.balance),
+          received: sats(d.totalReceived),
+          sent: sats(d.totalSent),
+          txCount: d.txCount ?? 0,
+          utxos: null,
+          pending: 0,
+          pendingTxs: 0,
+          exact: { balance: ex(d.balance), received: ex(d.totalReceived), sent: ex(d.totalSent) },
+        };
       } catch (e) {
         // Valid but never used: an empty address, not an error.
         if (e instanceof NotFound && (await addressKind(a, c))) return { address: a, balance: 0, received: 0, sent: 0, txCount: 0, utxos: null, pending: 0, pendingTxs: 0 };

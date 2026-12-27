@@ -79,6 +79,27 @@ export function DifficultyCard(props: { d: DiffAdj; compact?: boolean }) {
   );
 }
 
+type FeeSet = { fastestFee: number; halfHourFee: number; hourFee: number; economyFee: number; minimumFee?: number };
+
+/**
+ * Recommended rates lifted to what the projected blocks actually pay. The recommender quotes the
+ * relay floor whenever the pending set fits in one block, while the next block's median is often a
+ * few lit/vB higher: quoting the floor as the "next block" rate makes people underpay. The floor
+ * stays available as minimumFee.
+ */
+export function projectedFees<T extends FeeSet>(fees: T, blocks: { medianFee: number; feeRange: number[] }[]): T {
+  const up = (r: number | undefined) => (r && Number.isFinite(r) ? Math.ceil(r * 10) / 10 : 0);
+  // litecoinspace sometimes sends medianFee 0; feeRange is [min, p10, p25, p50, p75, p90, max].
+  const median = (b?: { medianFee: number; feeRange: number[] }) => (b ? b.medianFee || b.feeRange?.[3] || 0 : 0);
+  const [b0, b1, b2] = blocks;
+  const min = fees.minimumFee ?? fees.economyFee;
+  const high = Math.max(fees.fastestFee, up(median(b0)));
+  // One projected block: medium is what its cheaper quarter pays.
+  const medium = Math.min(high, Math.max(fees.halfHourFee, up(b1 ? median(b1) : b0?.feeRange?.[2])));
+  const low = Math.min(medium, Math.max(fees.hourFee, up(median(b2))));
+  return { ...fees, fastestFee: high, halfHourFee: medium, hourFee: low, minimumFee: min };
+}
+
 export function FeeTiers(props: { fees: { fastestFee: number; halfHourFee: number; hourFee: number; economyFee: number; minimumFee?: number }; price: number }) {
   const f = props.fees;
   const vb = 140; // a typical 1-in 2-out SegWit spend
@@ -101,7 +122,7 @@ export function FeeTiers(props: { fees: { fastestFee: number; halfHourFee: numbe
           </div>
           <div class="muted small">{cost(r)} for a typical payment</div>
         </div>
-        <p class="small muted">The mempool is clear, so every priority pays the same rate and should confirm in the next block.</p>
+        <p class="small muted">Every pending transaction fits in the next block at this rate, so every priority pays the same.</p>
       </div>
     );
   }
@@ -240,7 +261,8 @@ export function NetMempoolPage(props: {
                       <td class="r">
                         {rate(r.tx.rate)} {unit()}
                       </td>
-                      <td>{old ? <TxLink txid={old.tx.txid} /> : '-'}{r.replaces.length > 1 ? <span class="muted small"> +{r.replaces.length - 1}</span> : null}</td>
+                      {/* The replaced tx no longer exists upstream, so it is plain text, not a link to a 404. */}
+                      <td>{old ? <span class="mono muted" title={old.tx.txid}>{shortHash(old.tx.txid, 8)}</span> : '-'}{r.replaces.length > 1 ? <span class="muted small"> +{r.replaces.length - 1}</span> : null}</td>
                       <td class="r hide-s">{old ? `${rate(old.tx.rate)} ${unit()}` : ''}</td>
                       <td class="hide-s">{r.fullRbf ? <span class="chip">full RBF</span> : 'opt-in RBF'}</td>
                       <td>

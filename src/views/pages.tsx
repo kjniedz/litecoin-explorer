@@ -64,7 +64,7 @@ function MwebRow(props: { balance: number; supply: number; price: number; top: n
         </span>
       </td>
       <td class="r hide-m" colSpan={props.compact ? 2 : 4}>
-        <a class="small" href="/mweb">MWEB explorer →</a>
+        <a class="small nowrap" href="/mweb">MWEB explorer →</a>
       </td>
       <td class="hide-s" />
     </tr>
@@ -445,12 +445,9 @@ export function RichListPage(props: {
 // ---------- address ----------
 
 /** Axis/tooltip format for a balance chart: compact, unless the range is too narrow to tell ticks apart. */
-function balanceFmt(pts: [number, number][]) {
-  const ys = pts.map((p) => p[1]);
-  const lo = Math.min(...ys), hi = Math.max(...ys);
-  const narrow = hi > 0 && (hi - lo) / hi < 0.02;
-  const d = hi - lo >= 100 ? 0 : hi - lo >= 1 ? 2 : 4;
-  return narrow ? (y: number) => `${y.toLocaleString('en-US', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d })} ${C.ticker}` : (y: number) => (y === 0 ? `0 ${C.ticker}` : `${compactLtc(y * LITOSHI)} ${C.ticker}`);
+/** Balance axis labels: compact (5.03B DOGE), since the axis starts at zero. */
+function balanceFmt() {
+  return (y: number) => (y === 0 ? `0 ${C.ticker}` : `${compactLtc(y * LITOSHI)} ${C.ticker}`);
 }
 
 export function AddressPage(props: {
@@ -511,7 +508,7 @@ export function AddressPage(props: {
           ['First seen', props.info?.first_seen ? <>{date(props.info.first_seen).slice(0, 10)}</> : <span class="muted">unknown</span>],
           ['Last active', props.info?.last_active ? <Time ts={props.info.last_active} /> : props.txs.find((t) => t.status.confirmed)?.status.block_time ? <Time ts={props.txs.find((t) => t.status.confirmed)!.status.block_time} /> : <span class="muted">unknown</span>],
         ]}
-        chart={props.history.length > 1 ? <LineChart points={props.history} step label={`Balance (${C.ticker})`} fmt={balanceFmt(props.history)} height={190} /> : null}
+        chart={props.history.length > 1 ? <LineChart points={props.history} step zero label={`Balance (${C.ticker})`} fmt={balanceFmt()} height={190} /> : null}
         chartNote={props.historySource === 'daily' ? 'daily rich list snapshots' : 'reconstructed from the latest transactions'}
       />
 
@@ -928,7 +925,13 @@ export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, 
         <dl class="kv">
           <dt>Previous</dt>
           <dd class="mono break">
-            <a href={`/block/${b.previousblockhash}`}>{b.previousblockhash}</a>
+            {b.previousblockhash ? (
+              <a href={`/block/${b.previousblockhash}`}>{b.previousblockhash}</a>
+            ) : b.height > 0 ? (
+              <a href={`/block/${b.height - 1}`}>Block {num(b.height - 1)}</a>
+            ) : (
+              <span class="muted">none (genesis)</span>
+            )}
           </dd>
           <dt>Merkle root</dt>
           <dd class="mono break">{b.merkle_root}</dd>
@@ -1028,8 +1031,8 @@ export function LabelsPage(props: {
         </a>
         <form method="get" action="/labels" class="inline">
           <input type="hidden" name="tab" value={props.tab} />
-          <input name="q" value={props.q} placeholder="Filter by name" />
-          <select name="cat">
+          <input name="q" value={props.q} placeholder="Filter by name" aria-label="Filter labels by name" />
+          <select name="cat" aria-label="Filter labels by category">
             <option value="">All categories</option>
             {Object.entries(CATEGORIES).map(([k, n]) => (
               <option value={k} selected={props.cat === k}>
@@ -1075,7 +1078,7 @@ export function LabelsPage(props: {
             </tbody>
           </table>
         ) : (
-          <table class="tbl">
+          <table class="tbl ent-tbl">
             <thead>
               <tr>
                 <th>Entity</th>
@@ -1088,8 +1091,9 @@ export function LabelsPage(props: {
               {props.entities.map((e) => (
                 <tr>
                   <td>
-                    <a href={`/entity/${e.entity}`}>
-                      {e.verified ? <span class="tick">✓</span> : null} {e.name}
+                    <a class="ent-name" href={`/entity/${e.entity}`}>
+                      {e.verified ? <span class="tick" aria-label="verified">✓</span> : null}
+                      <span>{e.name}</span>
                     </a>
                   </td>
                   <td class="hide-s">{CATEGORIES[e.category] ?? e.category}</td>
@@ -1134,34 +1138,36 @@ export function EntityPage(props: {
         </p>
       </div>
       <Card>
-        <table class="tbl">
-          <thead>
-            <tr>
-              <th>Address</th>
-              <th>Label</th>
-              <th class="r">Rank</th>
-              <th class="r">Balance</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...byAddr.entries()]
-              .sort((x, y) => (props.balances.get(y[0])?.balance ?? 0) - (props.balances.get(x[0])?.balance ?? 0))
-              .map(([a, l]) => (
-                <tr>
-                  <td>
-                    <a class="mono" href={`/address/${a}`}>
-                      {shortHash(a, 14)}
-                    </a>
-                  </td>
-                  <td>
-                    <LabelChip label={l} />
-                  </td>
-                  <td class="r">{props.balances.get(a)?.rank ?? <span class="muted">-</span>}</td>
-                  <td class="r">{props.balances.has(a) ? <Amount lit={props.balances.get(a)!.balance} unit={false} /> : <span class="muted">outside top 10,000</span>}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="tbl ent-addrs">
+            <thead>
+              <tr>
+                <th>Address</th>
+                <th class="hide-s">Label</th>
+                <th class="r">Rank</th>
+                <th class="r">Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...byAddr.entries()]
+                .sort((x, y) => (props.balances.get(y[0])?.balance ?? 0) - (props.balances.get(x[0])?.balance ?? 0))
+                .map(([a, l]) => (
+                  <tr>
+                    <td>
+                      <a class="mono" href={`/address/${a}`}>
+                        {shortHash(a, 14)}
+                      </a>
+                    </td>
+                    <td class="hide-s">
+                      <LabelChip label={l} />
+                    </td>
+                    <td class="r">{props.balances.get(a)?.rank ?? <span class="muted">-</span>}</td>
+                    <td class="r">{props.balances.has(a) ? <Amount lit={props.balances.get(a)!.balance} unit={false} /> : <span class="muted">outside top 10,000</span>}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
       {props.mwebFlows ? <MwebFlowsCard {...props.mwebFlows} title={`${name} and MWEB`} /> : null}
     </>
@@ -1198,57 +1204,59 @@ export function AdminPage(props: { labels: Label[]; token: string; filter: strin
         </div>
       </div>
       <Card>
-        <table class="tbl">
-          <thead>
-            <tr>
-              <th>Label</th>
-              <th>Address</th>
-              <th>Source</th>
-              <th class="r">Score</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {props.labels.map((l) => (
+        <div class="table-wrap">
+          <table class="tbl">
+            <thead>
               <tr>
-                <td>
-                  <LabelChip label={l} />
-                  {l.note ? <div class="small muted">{l.note}</div> : null}
-                  {l.url ? (
-                    <a class="small" href={l.url} rel="nofollow noopener" target="_blank">
-                      {l.url}
-                    </a>
-                  ) : null}
-                </td>
-                <td>
-                  <a class="mono small" href={`/address/${l.address}`}>
-                    {shortHash(l.address, 10)}
-                  </a>
-                </td>
-                <td>{l.source}</td>
-                <td class="r">{l.score}</td>
-                <td>{l.status}</td>
-                <td>
-                  <form method="post" action={`/admin/label/${l.id}?token=${encodeURIComponent(props.token)}`} class="inline">
-                    <button name="action" value="verify" class="btn small">
-                      verify
-                    </button>
-                    <button name="action" value="active" class="btn small ghost">
-                      unverify
-                    </button>
-                    <button name="action" value="hide" class="btn small ghost">
-                      hide
-                    </button>
-                    <button name="action" value="delete" class="btn small danger" data-confirm="Delete this label?">
-                      delete
-                    </button>
-                  </form>
-                </td>
+                <th>Label</th>
+                <th>Address</th>
+                <th>Source</th>
+                <th class="r">Score</th>
+                <th>Status</th>
+                <th>Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {props.labels.map((l) => (
+                <tr>
+                  <td>
+                    <LabelChip label={l} />
+                    {l.note ? <div class="small muted">{l.note}</div> : null}
+                    {l.url ? (
+                      <a class="small" href={l.url} rel="nofollow noopener" target="_blank">
+                        {l.url}
+                      </a>
+                    ) : null}
+                  </td>
+                  <td>
+                    <a class="mono small" href={`/address/${l.address}`}>
+                      {shortHash(l.address, 10)}
+                    </a>
+                  </td>
+                  <td>{l.source}</td>
+                  <td class="r">{l.score}</td>
+                  <td>{l.status}</td>
+                  <td>
+                    <form method="post" action={`/admin/label/${l.id}?token=${encodeURIComponent(props.token)}`} class="inline">
+                      <button name="action" value="verify" class="btn small">
+                        verify
+                      </button>
+                      <button name="action" value="active" class="btn small ghost">
+                        unverify
+                      </button>
+                      <button name="action" value="hide" class="btn small ghost">
+                        hide
+                      </button>
+                      <button name="action" value="delete" class="btn small danger" data-confirm="Delete this label?">
+                        delete
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
     </>
   );
@@ -1288,16 +1296,18 @@ export function ApiPage(props: { base: string }) {
         </p>
       </div>
       <Card>
-        <table class="tbl">
-          <tbody>
-            {eps.map(([p, d]) => (
-              <tr>
-                <td class="mono small">{p.startsWith('POST') ? p : <a href={p.replace(/\{[^}]+\}/g, (m) => (m === '{address}' ? (C.id === 'doge' ? 'DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke' : 'LiDY79SxUJfjE6fyqyxXxh9kBpfi4sRoKf') : m === '{unix}' ? '0' : m))}>{p}</a>}</td>
-                <td>{d}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="tbl api-tbl">
+            <tbody>
+              {eps.map(([p, d]) => (
+                <tr>
+                  <td class="mono small">{p.startsWith('POST') || /\{(txid|id)\}/.test(p) ? p : <a href={p.replace(/\{[^}]+\}/g, (m) => (m === '{address}' ? (C.id === 'doge' ? 'DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke' : 'LiDY79SxUJfjE6fyqyxXxh9kBpfi4sRoKf') : m === '{unix}' ? '0' : m === '{slug}' ? 'binance' : m))}>{p}</a>}</td>
+                  <td>{d}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <p class="small muted">Categories: {Object.keys(CATEGORIES).join(', ')}.</p>
       </Card>
     </div>
@@ -1325,22 +1335,24 @@ export function SearchPage(props: { q: string; labels: Label[] }) {
       </div>
       {props.labels.length ? (
         <Card>
-          <table class="tbl">
-            <tbody>
-              {props.labels.map((l) => (
-                <tr>
-                  <td>
-                    <LabelChip label={l} link />
-                  </td>
-                  <td>
-                    <a class="mono" href={`/address/${l.address}`}>
-                      {l.address}
-                    </a>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div class="table-wrap">
+            <table class="tbl">
+              <tbody>
+                {props.labels.map((l) => (
+                  <tr>
+                    <td>
+                      <LabelChip label={l} link />
+                    </td>
+                    <td>
+                      <a class="mono" href={`/address/${l.address}`}>
+                        {l.address}
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Card>
       ) : null}
     </>

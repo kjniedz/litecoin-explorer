@@ -231,7 +231,7 @@ export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[];
         examples={examples}
       />
       <div class="tiles">
-        {price ? <StatTile label={`${c.ticker} price`} value={price} sub="from the data source" /> : null}
+        {price ? <StatTile label={`${c.ticker} price`} value={price} sub="in US dollars" /> : null}
         <StatTile label="Block height" value={<a href={`/block/${s.height}`}>{num(s.height)}</a>} sub={latest ? <>last block <Time ts={latest.time} /></> : undefined} />
         {lastDay ? (
           <StatTile
@@ -479,12 +479,9 @@ export function TxPage(props: { c: ChainConf; tx: XTx; tip: number }) {
 // ---------- address ----------
 
 /** Axis labels for a balance chart (points in base units): full digits when the range is narrow. */
-function coinFmt(t: string, pts: [number, number][]) {
-  const ys = pts.map((p) => p[1] / 1e8);
-  const lo = Math.min(...ys), hi = Math.max(...ys);
-  const narrow = hi > 0 && (hi - lo) / hi < 0.02;
-  const d = hi - lo >= 100 ? 0 : hi - lo >= 1 ? 2 : 4;
-  return narrow ? (y: number) => `${y.toLocaleString('en-US', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d })} ${t}` : (y: number) => (y === 0 ? `0 ${t}` : `${compactLtc(y * 1e8)} ${t}`);
+/** Balance axis labels: compact (456.2K BELLS), since the axis starts at zero. */
+function coinFmt(t: string) {
+  return (y: number) => (y === 0 ? `0 ${t}` : `${compactLtc(y * 1e8)} ${t}`);
 }
 
 export function AddressPage(props: {
@@ -528,7 +525,7 @@ export function AddressPage(props: {
           ...(st.utxos !== null ? ([['Unspent outputs', <>{num(st.utxos)}</>]] as [string, Child][]) : []),
           ...(props.insc ? ([['Inscriptions held', props.insc.count ? <a href={`/address/${a}/inscriptions`}>{num(props.insc.count)}</a> : <>0</>]] as [string, Child][]) : []),
         ]}
-        chart={hist.length > 1 ? <LineChart points={hist.map(([t, v]) => [t, v / 1e8] as [number, number])} step label={`Balance (${c.ticker})`} fmt={coinFmt(c.ticker, hist)} height={190} /> : null}
+        chart={hist.length > 1 ? <LineChart points={hist.map(([t, v]) => [t, v / 1e8] as [number, number])} step zero label={`Balance (${c.ticker})`} fmt={coinFmt(c.ticker)} height={190} /> : null}
         chartTitle="Balance history"
         chartNote={props.next ? `last ${hist.length - 1} transactions` : 'all transactions'}
       />
@@ -724,21 +721,23 @@ export function ApiDocs(props: { c: ChainConf; origin: string }) {
       <div class="page-h">
         <h1>{c.name} API</h1>
         <p class="muted">
-          Free JSON API for {c.name} ({c.ticker}). No key needed, CORS enabled. Amounts are integers in the smallest unit (1 {c.ticker} = 100,000,000). Responses are cached for a few seconds (tip, mempool, addresses) up to a day
+          Free JSON API for {c.name} ({c.ticker}). No key needed, CORS enabled. Amounts are integers in the smallest unit (1 {c.ticker} = 100,000,000); fields ending in <span class="mono">_str</span> carry the same amount as an exact decimal string, for values past JavaScript's safe integer range. Responses are cached for a few seconds (tip, mempool, addresses) up to a day
           (confirmed transactions). Please cache on your side too and keep it gentle.
         </p>
       </div>
       <Card>
-        <table class="tbl">
-          <tbody>
-            {eps.map(([p, d]) => (
-              <tr>
-                <td class="mono small">{/\{(txid|id)\}/.test(p) ? p : <a href={sample(p)}>{p}</a>}</td>
-                <td>{d}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="tbl api-tbl">
+            <tbody>
+              {eps.map(([p, d]) => (
+                <tr>
+                  <td class="mono small">{/\{(txid|id)\}/.test(p) ? p : <a href={sample(p)}>{p}</a>}</td>
+                  <td>{d}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <p class="small muted">
           Every endpoint answers GET with <span class="mono">Access-Control-Allow-Origin: *</span>. List endpoints are cached for up to a minute. Base URL: <span class="mono">{props.origin}</span>. Data comes from {c.sources}. Need Litecoin or Dogecoin data too? See the{' '}
           <a href="/developers" data-root>

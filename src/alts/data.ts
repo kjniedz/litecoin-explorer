@@ -11,7 +11,8 @@ const safe = <T>(p: Promise<T>, fallback: T): Promise<T> => p.catch((e) => (cons
 export interface RichRow {
   rank: number;
   address: string;
-  balance: number; // base units (1e-8 coin)
+  balance: number; // base units (1e-8 coin); rounded past 2^53, use balanceStr for exact values
+  balanceStr: string; // exact base units (Dingocoin balances pass 2^53)
   txCount: number | null;
   /** Balance in the snapshot 1 and 7 days ago, null when the address was not in that day's list. */
   balance1d: number | null;
@@ -37,14 +38,14 @@ export async function richList(db: D1Database, chain: AltChain, page = 1, pageSi
     safe(
       db
         .prepare(
-          `SELECT r.rank, r.address, r.balance, r.tx_count, r.updated_at, d1.balance AS b1, d1.rank AS k1, d7.balance AS b7
+          `SELECT r.rank, r.address, r.balance, CAST(r.balance AS TEXT) AS bs, r.tx_count, r.updated_at, d1.balance AS b1, d1.rank AS k1, d7.balance AS b7
            FROM rich_list r
            LEFT JOIN rich_daily d1 ON d1.chain = r.chain AND d1.day = ?2 AND d1.address = r.address
            LEFT JOIN rich_daily d7 ON d7.chain = r.chain AND d7.day = ?3 AND d7.address = r.address
            WHERE r.chain = ?1 AND r.rank > ?4 ORDER BY r.rank LIMIT ?5`,
         )
         .bind(chain, dayOf(t - 86400), dayOf(t - 7 * 86400), (pg - 1) * size, size)
-        .all<{ rank: number; address: string; balance: number; tx_count: number | null; updated_at: number; b1: number | null; k1: number | null; b7: number | null }>()
+        .all<{ rank: number; address: string; balance: number; bs: string; tx_count: number | null; updated_at: number; b1: number | null; k1: number | null; b7: number | null }>()
         .then((r) => r.results),
       [],
     ),
@@ -52,7 +53,7 @@ export async function richList(db: D1Database, chain: AltChain, page = 1, pageSi
   ]);
   const total = count?.n ?? 0;
   return {
-    rows: rows.map((r) => ({ rank: r.rank, address: r.address, balance: r.balance, txCount: r.tx_count, balance1d: r.b1, balance7d: r.b7, rank1d: r.k1 })),
+    rows: rows.map((r) => ({ rank: r.rank, address: r.address, balance: r.balance, balanceStr: String(r.bs ?? r.balance), txCount: r.tx_count, balance1d: r.b1, balance7d: r.b7, rank1d: r.k1 })),
     page: pg,
     pageSize: size,
     total,
@@ -97,7 +98,7 @@ export async function bigTxs(db: D1Database, chain: AltChain, window: TxWindow =
   const rows = await safe(
     db
       .prepare('SELECT txid, height, time, value, fee, top_address FROM big_txs WHERE chain = ? AND time >= ? ORDER BY value DESC LIMIT ?')
-      .bind(chain, now() - (WINDOW[window] ?? WINDOW['24h']), n)
+      .bind(chain, now() - (Object.hasOwn(WINDOW, window) ? WINDOW[window] : WINDOW['24h']), n)
       .all<{ txid: string; height: number; time: number; value: number; fee: number | null; top_address: string | null }>()
       .then((r) => r.results),
     [],
@@ -135,7 +136,8 @@ export async function miners(db: D1Database, chain: AltChain, days = 7, limit = 
 export interface StatsDay {
   day: string; // YYYY-MM-DD (UTC); the last row is today so far
   txs: number;
-  volume: number; // base units
+  volume: number; // base units; rounded past 2^53, use volumeStr for exact values
+  volumeStr: string; // exact base units
   difficulty: number | null;
   hashrate: number | null; // H/s (estimated from difficulty on Bellscoin and Pepecoin)
   blocks: number;
@@ -146,7 +148,7 @@ export async function statsDaily(db: D1Database, chain: AltChain, days = 30): Pr
   const d = Math.min(730, Math.max(1, Math.floor(days) || 30));
   return safe(
     db
-      .prepare('SELECT day, txs, volume, difficulty, hashrate, blocks FROM stats_daily WHERE chain = ? AND day >= ? ORDER BY day')
+      .prepare('SELECT day, txs, volume, CAST(volume AS TEXT) AS volumeStr, difficulty, hashrate, blocks FROM stats_daily WHERE chain = ? AND day >= ? ORDER BY day')
       .bind(chain, dayOf(now() - (d - 1) * 86400))
       .all<StatsDay>()
       .then((r) => r.results),
@@ -170,7 +172,7 @@ const COLL_ORDER: Record<CollectionSort, string> = { owners: 'owners DESC, suppl
 export async function collections(db: D1Database, chain: AltChain, sort: CollectionSort = 'owners'): Promise<Collection[]> {
   const rows = await safe(
     db
-      .prepare(`SELECT slug, name, supply, owners, icon, created, updated_at FROM collections WHERE chain = ? ORDER BY ${COLL_ORDER[sort] ?? COLL_ORDER.owners} LIMIT 500`)
+      .prepare(`SELECT slug, name, supply, owners, icon, created, updated_at FROM collections WHERE chain = ? ORDER BY ${Object.hasOwn(COLL_ORDER, sort) ? COLL_ORDER[sort] : COLL_ORDER.owners} LIMIT 500`)
       .bind(chain)
       .all<{ slug: string; name: string; supply: number | null; owners: number | null; icon: string | null; created: number | null; updated_at: number }>()
       .then((r) => r.results),

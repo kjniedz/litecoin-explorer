@@ -9,6 +9,8 @@ import { CHAINS, LIVE_IDS, type ChainConf } from './config';
 import { addressKind, collectionItems, collectionsLive, HEX64, INSC_ID, inscriptionInfo, inscriptionsOf, inscriptionText, looksLikeAddress, mempoolOf, NotFound, sourceFor, type Ctx, type Source } from './source';
 import { AboutText, AddressInscPage, AddressPage, ApiDocs, BlockPage, BlocksPage, HomePage, InscriptionPage, Message, TxPage } from './views';
 import * as alts from '../alts';
+import { auxPrice } from '../lib/aux';
+import { unitsStr, unitsToCoins } from '../lib/units';
 import { RetryCard } from '../views/ui';
 import {
   CollectionPage,
@@ -52,6 +54,8 @@ function navFor(c: ChainConf): [string, string][] {
 }
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS' };
+/** Preflight answer: API Pro keys travel in Authorization or X-API-Key, so allow those headers. */
+const PREFLIGHT = { ...CORS, 'access-control-allow-headers': 'authorization, x-api-key, content-type', 'access-control-max-age': '86400' };
 
 function page(site: Site, c: ChainConf, deps: SiteDeps, path: string, title: string, body: Child, opts: Partial<PageMeta> = {}, status = 200): Response {
   return renderSite(site, deps, path, title, body, { nav: navFor(c), sources: c.sources, ...opts }, status);
@@ -89,7 +93,7 @@ function distOf(d: alts.DistTier[] | null): DistV | null {
 
 async function richPage(deps: SiteDeps, chain: AltChain, pg: number) {
   const r = await safe((db) => alts.richList(db, chain, pg, RICH_PAGE), deps, null);
-  const rows: RichRowV[] = (r?.rows ?? []).map((x) => ({ rank: x.rank, address: x.address, balance: n(x.balance) ?? 0, txCount: x.txCount }));
+  const rows: RichRowV[] = (r?.rows ?? []).map((x) => ({ rank: x.rank, address: x.address, balance: n(x.balance) ?? 0, balanceStr: unitsStr(x.balanceStr ?? x.balance), txCount: x.txCount }));
   return { rows, total: r?.total ?? rows.length, updated: r?.updatedAt ?? null };
 }
 
@@ -112,7 +116,7 @@ async function minersOf(deps: SiteDeps, chain: AltChain, days: number, limit = 5
 async function daysOf(deps: SiteDeps, chain: AltChain, days: number): Promise<DayV[]> {
   const r = await safe((db) => alts.statsDaily(db, chain, days), deps, []);
   return r
-    .map((d) => ({ t: dayTs(d.day), txs: n(d.txs), volume: n(d.volume), difficulty: n(d.difficulty), hashrate: n(d.hashrate), blocks: n(d.blocks) }))
+    .map((d) => ({ t: dayTs(d.day), txs: n(d.txs), volume: n(d.volume), volumeStr: d.volume === null || d.volume === undefined ? null : unitsStr(d.volumeStr ?? d.volume), difficulty: n(d.difficulty), hashrate: n(d.hashrate), blocks: n(d.blocks) }))
     .filter((d) => d.t > 0)
     .sort((a, b) => a.t - b.t);
 }
@@ -133,9 +137,16 @@ const rangeOf = <T extends string>(v: string | null, all: readonly T[], dflt: T)
 // ---------- edge cache for list pages ----------
 
 /** Serve a GET page from the edge cache for `ttl` seconds; only 200s are stored. */
-async function edge(req: Request, ctx: ExecutionContext, ttl: number, build: () => Promise<Response>): Promise<Response> {
+/**
+ * Edge cache for a built page. The key is origin + path plus only the normalized params the route
+ * reads (`params`), so junk query strings (/?x=1) share the cached copy instead of rebuilding it.
+ */
+async function edge(req: Request, ctx: ExecutionContext, ttl: number, build: () => Promise<Response>, params: Record<string, string | number | null> = {}): Promise<Response> {
   if (req.method !== 'GET') return build();
-  const key = new Request(req.url, { method: 'GET' });
+  const u = new URL(req.url);
+  const k = new URL(u.origin + u.pathname);
+  for (const [name, v] of Object.entries(params).sort(([a], [b]) => a.localeCompare(b))) if (v !== null) k.searchParams.set(name, String(v));
+  const key = new Request(k.toString(), { method: 'GET' });
   const cache = caches.default;
   const hit = await cache.match(key).catch(() => undefined);
   if (hit) return hit;
@@ -151,6 +162,14 @@ function jsonRes(data: unknown, status = 200, maxAge = 15): Response {
   return Response.json(data, { status, headers: { ...CORS, 'cache-control': status === 200 ? `public, max-age=${maxAge}` : 'no-store' } });
 }
 
+const safeDecode = (v: string): string | null => {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return null;
+  }
+};
+
 const redirect = (to: string) => new Response(null, { status: 302, headers: { location: to } });
 
 /** Hashes and heights: a tx first, then a block. */
@@ -162,7 +181,7 @@ async function findHash(src: Source, id: string): Promise<'tx' | 'block' | null>
 async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionContext, deps: SiteDeps): Promise<Response | null> {
   const url = new URL(req.url);
   const p = url.pathname.replace(/\/+$/, '') || '/';
-  if (req.method === 'OPTIONS' && p.startsWith('/api/')) return new Response(null, { status: 204, headers: CORS });
+  if (req.method === 'OPTIONS' && p.startsWith('/api/')) return new Response(null, { status: 204, headers: PREFLIGHT });
   if (req.method !== 'GET' && req.method !== 'HEAD') return null;
   const src = sourceFor(c, ctx);
   const q = url.searchParams;
@@ -175,7 +194,8 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
     if (p === '/') {
       return await edge(req, ctx, 30, async () => {
       const [stats, blocks, insc, big, top, cols, days, rich, richMeta] = await Promise.all([
-        src.stats(),
+        // Price falls back to the merge-mining feed, the same number the hub and /merge-mining show.
+        Promise.all([src.stats(), auxPrice(deps.db, ctx, chain)]).then(([st, px]) => ({ ...st, priceUsd: st.priceUsd ?? px })),
         src.blocks(undefined, 10),
         c.insc ? inscriptionsOf(c.insc, null, 1, 60, ctx).then((r) => r.items, () => []) : Promise.resolve(null),
         bigOf(deps, chain, '24h'),
@@ -211,7 +231,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
           crumbs: [['Home', '/'], ['Blocks', '/blocks']],
           noindex: from !== null,
         });
-      });
+      }, { from });
     }
 
     if (p === '/mempool') {
@@ -238,7 +258,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
           crumbs: [['Home', '/'], ['Rich list', '/rich-list']],
           noindex: pg > 1 || !list.rows.length,
         });
-      });
+      }, { page: pg });
     }
 
     if (p === '/rich-list.csv') {
@@ -249,8 +269,8 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
           rows.push(...r.rows);
           if (r.rows.length < RICH_PAGE || rows.length >= r.total) break;
         }
-        const coins = (v: number) => (v / 1e8).toFixed(8);
-        const csv = 'rank,address,balance_' + c.ticker.toLowerCase() + ',tx_count\n' + rows.map((r) => `${r.rank},${r.address},${coins(r.balance)},${r.txCount ?? ''}`).join('\n') + '\n';
+        // Exact string math: Dingocoin balances pass 2^53 and would round as numbers.
+        const csv = 'rank,address,balance_' + c.ticker.toLowerCase() + ',tx_count\n' + rows.map((r) => `${r.rank},${r.address},${unitsToCoins(r.balanceStr)},${r.txCount ?? ''}`).join('\n') + '\n';
         return new Response(csv, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${c.id}-rich-list.csv"`, ...CORS } });
       });
     }
@@ -264,7 +284,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
           crumbs: [['Home', '/'], ['Top transactions', '/top-txs']],
           noindex: range !== '24h',
         });
-      });
+      }, { range });
     }
 
     if (p === '/miners') {
@@ -276,7 +296,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
           crumbs: [['Home', '/'], ['Miners', '/miners']],
           noindex: range !== '7d',
         });
-      });
+      }, { range });
     }
 
     if (p === '/stats') {
@@ -288,7 +308,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
           crumbs: [['Home', '/'], ['Stats', '/stats']],
           noindex: range !== '30d',
         });
-      });
+      }, { range });
     }
 
     if (p === '/collections' && c.insc) {
@@ -303,21 +323,26 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
       });
     }
 
-    let cm = p.match(/^\/collection\/([a-z0-9][a-z0-9_.-]{0,95})$/i);
-    if (cm && c.insc) {
+    // Slugs come from Nintondo as is (any characters, up to 120): the grid and sitemap link them
+    // encoded, so the route takes any one encoded segment and keeps the slug's exact case.
+    const cm = p.match(/^\/collection\/([^/]{1,400})$/);
+    const slugRaw = cm ? safeDecode(cm[1]) : null;
+    if (slugRaw && slugRaw.length <= 120 && c.insc) {
       const insc = c.insc;
-      const slug = decodeURIComponent(cm[1]).toLowerCase();
       const pg = Math.max(1, Math.min(400, Math.floor(Number(q.get('page'))) || 1));
       return await edge(req, ctx, 60, async () => {
-        const [cols, items] = await Promise.all([collectionsOf(c, deps, ctx), collectionItems(insc, slug, pg, 24, ctx)]);
-        const col = cols.rows.find((x) => x.slug === slug) ?? null;
+        const cols = await collectionsOf(c, deps, ctx);
+        // Exact slug first; an old lowercased link still finds its collection.
+        const col = cols.rows.find((x) => x.slug === slugRaw) ?? cols.rows.find((x) => x.slug.toLowerCase() === slugRaw.toLowerCase()) ?? null;
+        const slug = col?.slug ?? slugRaw;
+        const items = await collectionItems(insc, slug, pg, 24, ctx);
         if (!col && !items.count) return notFound(site, c, deps, p, `There is no ${c.name} collection called "${slug}".`);
-        return page(site, c, deps, `/collection/${slug}`, `${col?.name ?? slug}: ${c.name} collection`, <CollectionPage c={c} insc={insc} col={col} slug={slug} items={items.items} count={items.count} page={pg} pages={items.pages} />, {
+        return page(site, c, deps, `/collection/${encodeURIComponent(slug)}`, `${col?.name ?? slug}: ${c.name} collection`, <CollectionPage c={c} insc={insc} col={col} slug={slug} items={items.items} count={items.count} page={pg} pages={items.pages} />, {
           description: `${col?.name ?? slug} on ${c.name}: ${items.count} inscriptions${col?.owners ? ` held by ${col.owners} owners` : ''}.`,
-          crumbs: [['Home', '/'], ['Collections', '/collections'], [col?.name ?? slug, `/collection/${slug}`]],
+          crumbs: [['Home', '/'], ['Collections', '/collections'], [col?.name ?? slug, `/collection/${encodeURIComponent(slug)}`]],
           noindex: pg > 1,
         });
-      });
+      }, { page: pg });
     }
 
     let m = p.match(/^\/block\/([0-9a-fA-F]{64}|\d{1,9})$/);
@@ -417,7 +442,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
     if (p === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /api/v1/\nSitemap: ${o}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
     if (p === '/sitemap.xml') {
       return await edge(req, ctx, 3600, async () => {
-        const fixed = ['/', '/blocks', '/rich-list', '/top-txs', '/miners', '/stats', '/mempool', ...(c.insc ? ['/collections'] : []), '/about', '/api'];
+        const fixed = ['/', '/blocks', '/top-txs', '/miners', '/stats', '/mempool', ...(c.insc ? ['/collections'] : []), '/about', '/api'];
         // Collections from the indexer or the registry, and the top 1,000 rich-list addresses.
         const [cols, rich] = await Promise.all([
           c.insc ? collectionsOf(c, deps, ctx).then((r) => r.rows.slice(0, 500).map((x) => `/collection/${encodeURIComponent(x.slug)}`)) : Promise.resolve([] as string[]),
@@ -432,7 +457,8 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
           })(),
         ]);
         const esc = (u: string) => u.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-        const urls = [...fixed, ...cols, ...rich].map((u) => `<url><loc>${esc(o + u)}</loc></url>`).join('');
+        // The rich list page is noindex while it is empty (Bellscoin), so it is only listed when it has rows.
+        const urls = [...fixed, ...(rich.length ? ['/rich-list'] : []), ...cols, ...rich].map((u) => `<url><loc>${esc(o + u)}</loc></url>`).join('');
         return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
       });
     }
@@ -494,7 +520,7 @@ async function api(c: ChainConf, src: Source, p: string, q: URLSearchParams, ctx
           source: meta?.source || null,
           supply: meta?.supply ?? null,
           distribution: pg === 1 ? (meta?.dist ?? null) : undefined,
-          rows: list.rows.map((r) => ({ rank: r.rank, address: r.address, balance: r.balance, tx_count: r.txCount })),
+          rows: list.rows.map((r) => ({ rank: r.rank, address: r.address, balance: r.balance, balance_str: r.balanceStr, tx_count: r.txCount })),
           ...(c.id === 'bells' && !list.rows.length ? { note: 'A full Bellscoin holder index needs a dedicated node; see /api/v1/top-txs and /api/v1/miners.' } : {}),
         },
         200,
@@ -509,12 +535,12 @@ async function api(c: ChainConf, src: Source, p: string, q: URLSearchParams, ctx
     if (p === '/miners') {
       const range = rangeOf<MinerRange>(q.get('range'), MINER_RANGES, '7d');
       const rows = await minersOf(deps, chain, range === '7d' ? 7 : 30);
-      return jsonRes({ chain: c.name, ticker: c.ticker, range, blocks: rows.reduce((s, m) => s + m.blocks, 0), miners: rows.map((m) => ({ address: m.address, blocks: m.blocks, share_pct: +m.pct.toFixed(3) })) }, 200, 60);
+      return jsonRes({ chain: c.name, ticker: c.ticker, range, blocks: rows.reduce((s, m) => s + m.blocks, 0), miners: rows.map((m) => ({ address: m.address === '?' ? null : m.address, blocks: m.blocks, share_pct: +m.pct.toFixed(3) })) }, 200, 60);
     }
     if (p === '/stats/daily') {
       const days = Math.max(1, Math.min(365, Math.floor(Number(q.get('days'))) || 30));
       const rows = await daysOf(deps, chain, days);
-      return jsonRes({ chain: c.name, ticker: c.ticker, days: rows.map((d) => ({ day: new Date(d.t * 1000).toISOString().slice(0, 10), txs: d.txs, volume: d.volume, blocks: d.blocks, difficulty: d.difficulty, hashrate: d.hashrate })) }, 200, 60);
+      return jsonRes({ chain: c.name, ticker: c.ticker, days: rows.map((d) => ({ day: new Date(d.t * 1000).toISOString().slice(0, 10), txs: d.txs, volume: d.volume, volume_str: d.volumeStr, blocks: d.blocks, difficulty: d.difficulty, hashrate: d.hashrate })) }, 200, 60);
     }
     if (p === '/collections') {
       if (!c.insc) return jsonRes({ error: 'not found' }, 404);
@@ -551,7 +577,10 @@ async function api(c: ChainConf, src: Source, p: string, q: URLSearchParams, ctx
         const r = await inscriptionsOf(c.insc, a, pg, 24, ctx);
         return jsonRes({ address: a, count: r.count, pages: r.pages, page: pg, inscriptions: r.items }, 200, 60);
       }
-      return jsonRes(await src.address(a));
+      const info = await src.address(a);
+      // *_str: exact base units as strings (Dingocoin amounts pass 2^53 and round as JSON numbers in JS).
+      const { exact, ...rest } = info;
+      return jsonRes({ ...rest, balance_str: exact?.balance ?? unitsStr(info.balance), received_str: exact?.received ?? unitsStr(info.received), sent_str: exact?.sent ?? unitsStr(info.sent) });
     }
     m = p.match(/^\/inscription\/([0-9a-fA-F]{64}i\d{1,6})$/);
     if (m && c.insc) {

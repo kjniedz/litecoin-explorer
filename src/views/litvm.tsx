@@ -69,7 +69,7 @@ function LitvmHome(props: { site: Site; stats: TestnetStats | null; blocks: Test
       </div>
       {stats ? (
         <div class="tiles">
-          <StatTile label="Testnet blocks" value={n(stats.total_blocks)} sub={bt ? `about ${bt < 10 ? bt.toFixed(1) : Math.round(bt)} s per block` : undefined} />
+          <StatTile label="Testnet height" value={n(blocks[0]?.height || stats.total_blocks)} sub={bt ? `about ${bt < 10 ? bt.toFixed(1) : Math.round(bt)} s per block` : undefined} />
           <StatTile label="Transactions" value={n(stats.total_transactions)} sub={stats.transactions_today ? `${n(stats.transactions_today)} today` : undefined} />
           <StatTile label="Addresses" value={n(stats.total_addresses)} sub="seen on testnet" />
           {stats.gas_prices?.average != null ? <StatTile label="Gas price" value={`${stats.gas_prices.average} gwei`} sub="average, testnet" /> : null}
@@ -128,7 +128,7 @@ function LitvmHome(props: { site: Site; stats: TestnetStats | null; blocks: Test
 
 registerChain('litvm', async (site, req, ctx, deps) => {
   const url = new URL(req.url);
-  if (url.pathname !== '/' || req.method !== 'GET') return null;
+  if (url.pathname !== '/' || (req.method !== 'GET' && req.method !== 'HEAD')) return null;
   const [stats, blocks] = await Promise.all([
     cachedJson<TestnetStats>(`${TESTNET}/api/v2/stats`, 120, ctx),
     cachedJson<TestnetBlock[]>(`${TESTNET}/api/v2/main-page/blocks`, 30, ctx),

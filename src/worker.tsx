@@ -27,6 +27,7 @@ import { esploraSearchHits } from './esplora';
 import { miningRoute, MINING_PATHS } from './views/mining-hub';
 import { altsAdmin, altsScheduled, ALTS_CRON, HOURLY_CRON } from './alts';
 import { altSummary } from './lib/hubtiles';
+import { auxPrice } from './lib/aux';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
@@ -42,7 +43,7 @@ export interface RootEnv extends Omit<Env, 'DB'> {
 const ASSET_IDS = ['ltc', 'doge', 'bells', 'pep', 'dingo', 'litvm'];
 const ASSETS = new Set([
   ...['style.css', 'app.js', 'favicon.svg', 'logo.svg', 'og.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'site.webmanifest', 'opensearch.xml'],
-  ...ASSET_IDS.flatMap((id) => [`favicon-${id}.svg`, `og-${id}.png`, `apple-touch-icon-${id}.png`, `icon-${id}-192.png`, `icon-${id}-512.png`, `site-${id}.webmanifest`]),
+  ...ASSET_IDS.flatMap((id) => [`favicon-${id}.svg`, `og-${id}.png`, `apple-touch-icon-${id}.png`, `icon-${id}-192.png`, `icon-${id}-512.png`, `site-${id}.webmanifest`, `opensearch-${id}.xml`]),
 ]);
 
 const root = (env: RootEnv) => env.SITE_URL.replace(/\/$/, '');
@@ -87,7 +88,7 @@ const CHAIN_LOCAL = new Set(['about', 'mcp', 'api']);
  * Resolve a root-relative link written on site `cur`: /{siteId}/x goes to that site's domain (or stays
  * relative when it is this site), data-root links on a chain domain go to the hub. null = leave as is.
  */
-function resolveLink(v: string | null, dataRoot: boolean, cur: Site, url: URL): string | null {
+function resolveLink(v: string | null, dataRoot: boolean, cur: Site, url: URL, hubOnly = false): string | null {
   if (!v || !v.startsWith('/') || v.startsWith('//')) return null;
   const id = siteOfPath(v);
   if (id) {
@@ -97,7 +98,7 @@ function resolveLink(v: string | null, dataRoot: boolean, cur: Site, url: URL): 
   }
   if (cur.id !== 'hub' && dataRoot) {
     const first = v.slice(1).split(/[/?#]/)[0];
-    if (CHAIN_LOCAL.has(first) || ASSETS.has(first)) return null;
+    if (!hubOnly && (CHAIN_LOCAL.has(first) || ASSETS.has(first))) return null;
     return originFrom('hub', url.hostname, url.port) + v;
   }
   return null;
@@ -106,7 +107,8 @@ function resolveLink(v: string | null, dataRoot: boolean, cur: Site, url: URL): 
 class Linker {
   constructor(private attr: string, private cur: Site, private url: URL) {}
   element(el: Element) {
-    const v = resolveLink(el.getAttribute(this.attr), el.hasAttribute('data-root'), this.cur, this.url);
+    const hubOnly = el.hasAttribute('data-hub');
+    const v = resolveLink(el.getAttribute(this.attr), hubOnly || el.hasAttribute('data-root'), this.cur, this.url, hubOnly);
     if (v) el.setAttribute(this.attr, v);
   }
 }
@@ -180,13 +182,29 @@ const HEX64 = /^[0-9a-fA-F]{64}$/;
 async function hubSearch(env: RootEnv, q: string, ctx: ExecutionContext): Promise<Response> {
   const back = (to: string) => new Response(null, { status: 302, headers: { location: to } });
   if (!q) return back('/');
-  // Addresses: formats do not overlap between chains, so the first match wins.
-  for (const id of COIN_IDS) {
-    const c = COINS[id];
-    if (c.isPrivate(q) || c.isAddress(q)) return back(`/${id}/address/${encodeURIComponent(c.normalize(q))}`);
-  }
   const hits: HubHit[] = [];
   const timeout = <T,>(p: Promise<T>) => Promise.race([p, new Promise<T>((_, r) => setTimeout(() => r(new Error('timeout')), 6000))]);
+  // Litecoin addresses are unique to Litecoin.
+  const ltc = COINS.ltc;
+  if (ltc.isPrivate(q) || ltc.isAddress(q)) return back(`/ltc/address/${encodeURIComponent(ltc.normalize(q))}`);
+  // Dogecoin's version bytes are shared: Dingocoin P2PKH and Bellscoin P2SH also start with D, and
+  // PEP and Dingo P2SH with A or 9. Ask the other chains too, and only redirect when one chain knows it.
+  const doge = COINS.doge;
+  if (doge.isPrivate(q)) return back(`/doge/address/${encodeURIComponent(doge.normalize(q))}`);
+  if (doge.isAddress(q)) {
+    const a = doge.normalize(q);
+    const [alt, onDoge] = await Promise.all([
+      esploraSearchHits(a, ctx).catch(() => []),
+      asCoin(env, 'doge', () => timeout(chain.address(a, ctx)).then((st) => st.chain_stats.tx_count + st.mempool_stats.tx_count > 0, () => false)),
+    ]);
+    const altAddr = alt.filter((h) => h.kind === 'address');
+    if (!altAddr.length) return back(`/doge/address/${encodeURIComponent(a)}`);
+    if (!onDoge && altAddr.length === 1) return back(altAddr[0].href);
+    if (onDoge) hits.push({ coin: doge, base: '/doge', kind: 'labels', href: `/doge/address/${encodeURIComponent(a)}`, text: `${doge.name} address ${a.slice(0, 10)}…${a.slice(-6)}` });
+    for (const h of altAddr) hits.push({ coin: { id: h.site, name: SITES[h.site].chain, ticker: SITES[h.site].ticker }, base: `/${h.site}`, kind: 'labels', href: h.href, text: h.text });
+    const coins = COIN_IDS.map((id) => ({ coin: COINS[id], base: `/${id}` }));
+    return hubPage(env, '/search', `Search: ${q}`, <HubSearchPage q={q} hits={hits} coins={coins} />, { q, noindex: true });
+  }
   if (HEX64.test(q)) {
     const id64 = q.toLowerCase();
     await Promise.all(
@@ -202,7 +220,17 @@ async function hubSearch(env: RootEnv, q: string, ctx: ExecutionContext): Promis
       ),
     );
   } else if (/^\d{1,8}$/.test(q)) {
-    const tips = await Promise.all(COIN_IDS.map((id) => asCoin(env, id, (e) => getStats(e, ctx).then((x) => x?.height ?? Infinity, () => Infinity))));
+    // Cached stats can trail the chain by up to 15 minutes: a height just above the cached tip asks the chain live.
+    const tips = await Promise.all(
+      COIN_IDS.map((id) =>
+        asCoin(env, id, async (e) => {
+          const cached = await getStats(e, ctx).then((x) => x?.height ?? Infinity, () => Infinity);
+          if (Number(q) <= cached) return cached;
+          if (Number(q) > cached + Math.ceil(1800 / COINS[id].blockSeconds)) return cached;
+          return timeout(chain.tipHeight(ctx)).catch(() => cached);
+        }),
+      ),
+    );
     for (const [i, id] of COIN_IDS.entries()) if (Number(q) <= tips[i]) hits.push({ coin: COINS[id], base: `/${id}`, kind: 'block', href: `/${id}/block/${q}`, text: `${COINS[id].name} block ${Number(q).toLocaleString('en-US')}` });
   } else {
     const like = `%${q.slice(0, 40).replace(/[%_]/g, '')}%`;
@@ -218,7 +246,7 @@ async function hubSearch(env: RootEnv, q: string, ctx: ExecutionContext): Promis
     );
   }
   // Bellscoin, Pepecoin and Dingocoin (their own explorers answer for addresses, txids, blocks, inscriptions).
-  const extra = await esploraSearchHits(q, ctx).catch(() => []);
+  const extra = await esploraSearchHits(q, ctx).catch(() => [] as Awaited<ReturnType<typeof esploraSearchHits>>);
   for (const h of extra) hits.push({ coin: { id: h.site, name: SITES[h.site].chain, ticker: SITES[h.site].ticker }, base: `/${h.site}`, kind: h.kind === 'address' || h.kind === 'inscription' ? 'labels' : h.kind, href: h.href, text: h.text });
   const order = [...COIN_IDS, ...CHAIN_SITE_IDS] as string[];
   hits.sort((a, b) => order.indexOf(a.coin.id) - order.indexOf(b.coin.id));
@@ -258,7 +286,13 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   if (p === '/') {
     const [coins, alts] = await Promise.all([
       Promise.all(COIN_IDS.map((id) => hubCoin(env, id, ctx))),
-      Promise.all((['bells', 'pep', 'dingo'] as const).map(async (id) => ({ id, ...(await altSummary(env.DB_LTC, id, ctx)) }))),
+      // Price comes from the merge-mining feed when the chain source has none, so the tile matches /merge-mining.
+      Promise.all(
+        (['bells', 'pep', 'dingo'] as const).map(async (id) => {
+          const [a, px] = await Promise.all([altSummary(env.DB_LTC, id, ctx), auxPrice(env.DB_LTC, ctx, id)]);
+          return { id, ...a, s: a.s ? { ...a.s, priceUsd: a.s.priceUsd ?? px } : null };
+        }),
+      ),
     ]);
     return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} alts={alts} />, { jsonld: ORG_LD(env), title: 'Scrypt Chain Explorers: Litecoin, Dogecoin, Bellscoin, Pepecoin, Dingocoin' });
   }
@@ -397,9 +431,31 @@ async function hubRoute(req: Request, env: RootEnv, ctx: ExecutionContext, url: 
   }
   const hub = await hubFetch(req, env, ctx);
   if (hub) return hub;
-  // Old Litecoin-only URLs from before the hub.
-  return permanent(originFrom('ltc', url.hostname, url.port) + url.pathname + url.search, req);
+  // Old Litecoin-only URLs from before the hub move to LitecoinScan; anything else is a hub 404.
+  const first = url.pathname.slice(1).split('/')[0];
+  if (LEGACY_LTC.has(first)) return permanent(originFrom('ltc', url.hostname, url.port) + url.pathname + url.search, req);
+  return hubPage(
+    env,
+    url.pathname,
+    'Page not found',
+    <div class="narrow center msg-card">
+      <h1>Page not found</h1>
+      <p class="muted">There is no page at this address. Search any chain for an address, transaction, block or label.</p>
+      <form class="msg-search" action="/search" method="get" role="search">
+        <input name="q" type="search" placeholder="Address, tx, block or label" aria-label="Search all chains" />
+        <button class="btn" type="submit">Search</button>
+      </form>
+      <p>
+        <a href="/">Back to {hubName(env)}</a>
+      </p>
+    </div>,
+    { noindex: true },
+    404,
+  );
 }
+
+/** First path segments the Litecoin-only site served before the hub existed. */
+const LEGACY_LTC = new Set(['api', 'rich-list', 'rich-list.csv', 'address', 'tx', 'block', 'blocks', 'labels', 'entity', 'mempool', 'mining', 'mweb', 'graphs', 'whales', 'whales.xml', 'flows']);
 
 /** A chain domain. Hub-only pages redirect to the hub; /mcp and /api/key answer everywhere. */
 async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: ExecutionContext, url: URL): Promise<Response> {
@@ -410,7 +466,20 @@ async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: Execution
     return permanent(originFrom('hub', url.hostname, url.port) + p + url.search, req);
   }
   if (site.id === 'ltc' || site.id === 'doge') return coinFetch(site.id, req, env, ctx);
-  return chainSiteFetch(site, req, ctx, { db: env.DB_LTC, alts: env.DB_ALTS, coins: coinLinks(env, site.id), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, hubUrl: root(env) });
+  // Bells, PEP and Dingo JSON API: the same key check and rate limit as Litecoin and Dogecoin, so one
+  // scraper cannot exhaust the upstream explorers for every visitor.
+  let extra: Record<string, string> = {};
+  if (p.startsWith('/api/v1/') && req.method !== 'OPTIONS') {
+    const g = await gate(req, env.DB_LTC, { free: env.RL_FREE, pro: env.RL_PRO }, root(env));
+    if (g.res) return g.res;
+    extra = g.headers;
+  }
+  let res = await chainSiteFetch(site, req, ctx, { db: env.DB_LTC, alts: env.DB_ALTS, coins: coinLinks(env, site.id), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, hubUrl: root(env) });
+  if (Object.keys(extra).length) {
+    res = new Response(res.body, res);
+    for (const [k, v] of Object.entries(extra)) res.headers.set(k, v);
+  }
+  return res;
 }
 
 function permanent(to: string, req: Request): Response {

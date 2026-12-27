@@ -63,10 +63,15 @@ Migrations: `migrations/0002` (LTC clusters), `migrations/0003` (361 LTC labels)
 npm install
 echo 'ADMIN_TOKEN=localdev' > .dev.vars
 npm run db:migrate:local
-npm run dev            # Litecoin on http://localhost:8811
 npm run db:migrate:local:doge
-# then http://localhost:8811/ltc and /doge
+npm run db:migrate:local:alts
+npm run dev            # the hub on http://localhost:8811
+# each site answers on its own *.localhost name: http://litecoinscan.localhost:8811,
+# http://dogecoinscan.localhost:8811, http://pepecoinscan.localhost:8811 and so on
 ```
+
+`npm run dev` passes `--infer-origin-from-routes=false`: without it wrangler presents every request as
+`http://scryptscan.com/`, the Worker's https redirect fires, and the page redirects to itself.
 
 Admin: `/{coin}/admin?token=...`. Manual jobs: `POST /{coin}/admin/run/{richlist|enrich|stats|deep|mweb|charts}?token=...`.
 

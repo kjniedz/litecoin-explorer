@@ -206,7 +206,7 @@ async function buildDash(prev: AuxDash | null, ctx?: Ctx): Promise<AuxDash> {
 }
 
 /** The merge-mining dashboard: from D1 when fresh, refreshed in the background when stale. */
-export async function auxDash(db: D1Database, ctx: ExecutionContext): Promise<AuxDash> {
+export async function auxDash(db: D1Database, ctx: Ctx): Promise<AuxDash> {
   const hit = await kvGet<AuxDash>(db, KV_KEY).catch(() => null);
   const now = Math.floor(Date.now() / 1000);
   if (hit && now - hit.updated_at < TTL) return hit.v;
@@ -219,6 +219,27 @@ export async function auxDash(db: D1Database, ctx: ExecutionContext): Promise<Au
     return hit.v;
   }
   return refresh;
+}
+
+/**
+ * One coin's USD price from the merge-mining dashboard (the same number /merge-mining and
+ * /calculator show), so the hub tiles and chain homes never disagree with them. Bounded by a
+ * short timeout: a slow price feed gives null (no price tile) instead of delaying the page.
+ */
+export async function auxPrice(db: D1Database, ctx: Ctx, id: AuxId, ms = 1500): Promise<number | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((res) => (timer = setTimeout(() => res(null), ms)));
+  try {
+    const dash = auxDash(db, ctx);
+    // If the timeout wins, let the build finish and store, so the next page has the price.
+    ctx.waitUntil(dash.catch(() => null));
+    const d = await Promise.race([dash, late]);
+    return d?.coins.find((c) => c.id === id)?.price ?? null;
+  } catch {
+    return null;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 // ---------- profitability ----------

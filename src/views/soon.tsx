@@ -26,6 +26,8 @@ export function renderSite(site: Site, deps: SiteDeps, path: string, title: stri
     siteId: site.id,
     coins: deps.coins,
     donate: deps.donate,
+    // LitVM has no explorer yet, so a header search would only bounce to the hub, which cannot read EVM data.
+    hideSearch: site.id === 'litvm',
     ...opts,
   };
   const html = '<!doctype html>' + String(<Layout meta={meta}>{body}</Layout>);
@@ -166,7 +168,7 @@ export async function chainSiteFetch(site: Site, req: Request, ctx: ExecutionCon
     const r = await h(site, req, ctx, deps);
     if (r) return r;
   }
-  if (p === '/' && req.method === 'GET') {
+  if (p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
     return renderSite(site, deps, '/', `${site.chain} explorer`, <SoonPage site={site} {...notifyNote(url)} />, {
       noindex: url.searchParams.has('notify'),
       description: site.tagline,

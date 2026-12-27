@@ -15,12 +15,12 @@ import { Amt, GRID_CSS } from './views';
 
 // Shapes as the pages use them. The data layer's rows are mapped onto these in index.tsx so a small
 // drift in its field types does not reach the markup.
-export interface RichRowV { rank: number; address: string; balance: number; txCount: number | null }
+export interface RichRowV { rank: number; address: string; balance: number; balanceStr: string; txCount: number | null }
 /** Holder bands by rank ("1-25", "26-50", ..., "1001+"): base units held and share of supply. */
 export interface DistV { tiers: { label: string; bal: number; percent: number }[] }
 export interface BigTxV { txid: string; height: number; time: number; value: number; fee: number | null; top: string | null }
 export interface MinerV { address: string; blocks: number; pct: number }
-export interface DayV { t: number; txs: number | null; volume: number | null; difficulty: number | null; hashrate: number | null; blocks: number | null }
+export interface DayV { t: number; txs: number | null; volume: number | null; volumeStr: string | null; difficulty: number | null; hashrate: number | null; blocks: number | null }
 export interface CollectionV { slug: string; name: string; supply: number | null; owners: number | null; icon: string | null }
 export interface Progress { height: number; tip: number; pct: number }
 
@@ -30,7 +30,8 @@ export const RICH_PAGE = 100;
 
 /** Address link with its identicon. */
 export function AddrCell(props: { a: string | null; short?: number }) {
-  if (!props.a) return <span class="muted">unknown</span>;
+  // The indexer stores '?' for coinbases that pay a non-standard script: no address to link to.
+  if (!props.a || !/^[0-9A-Za-z]{14,90}$/.test(props.a)) return <span class="muted">unknown</span>;
   return (
     <a class="x-addr mono" href={`/address/${props.a}`} title={props.a}>
       <Identicon seed={props.a} size={18} />

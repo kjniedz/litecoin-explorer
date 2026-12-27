@@ -2,6 +2,7 @@
 // its crawl_cursor row and moves the cursor in the same D1 batch (one transaction) as the rows it
 // writes; each write statement is guarded by "the cursor now points at my new height under my token",
 // so a retried or overlapping run can never count a block twice.
+import { coinsToUnits } from '../lib/units';
 import { adapter, ALT_CHAINS, type AltChain, type CBlock, type CTx } from './chains';
 import { mapLimit, OutOfBudget, RateLimited, UpstreamError, type Run } from './http';
 import { CHAINS } from '../esplora/config';
@@ -379,13 +380,7 @@ export interface DistTier {
 }
 
 /** "4150000000.12345678" coins to an exact base-unit string. */
-export function coinsToUnits(s: string | number): string {
-  const str = typeof s === 'number' ? s.toFixed(8) : s.trim();
-  const m = str.match(/^(-?)(\d*)(?:\.(\d*))?$/);
-  if (!m) return '0';
-  const v = BigInt(m[2] || '0') * 100_000_000n + BigInt((m[3] ?? '').padEnd(8, '0').slice(0, 8) || '0');
-  return (m[1] ? -v : v).toString();
-}
+export { coinsToUnits };
 
 const round8 = (x: number) => Math.round(x * 1e8) / 1e8;
 

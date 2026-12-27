@@ -15,7 +15,7 @@ import { MwebBlockSection, MwebBlocksPage, MwebKernelPage, MwebOutputPage, MwebP
 import { kvGet } from './lib/kv';
 import { statsHistory } from './lib/history';
 import { computed, etaFor, MINING_RANGES, pickRange, poolHistory, setSpaceDb, space, STAT_RANGES, warmCharts } from './lib/space';
-import { BlockFeesSection, BroadcastPage, GRAPHS, graphBody, GraphsPage, MiningPage, NetMempoolPage, PoolPage, PoolsPage, TxNetworkCard, type GraphId } from './views/network';
+import { BlockFeesSection, BroadcastPage, GRAPHS, graphBody, GraphsPage, MiningPage, NetMempoolPage, PoolPage, projectedFees, PoolsPage, TxNetworkCard, type GraphId } from './views/network';
 import { allLabelsForAddress, clientHash, labelsFor, myVotes, rateLimit, submitLabel, verifyTurnstile, vote, HIDE_SCORE } from './lib/labels';
 import { day, LITOSHI } from './lib/format';
 import { Layout, type PageMeta } from './views/layout';
@@ -193,7 +193,7 @@ app.get('/', async (c) => {
   return page(
     c,
     `${COIN.name} Explorer and Rich List`,
-    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees, diff, price } : null} whales={<WhaleMovesCard rows={whales} labels={labels} price={stats?.price_usd ?? 0} />} hist={hist} top100={top100} pending={pending} />,
+    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees: fees ? projectedFees(fees, pending) : null, diff, price } : null} whales={<WhaleMovesCard rows={whales} labels={labels} price={stats?.price_usd ?? 0} />} hist={hist} top100={top100} pending={pending} />,
     { description: `${COIN.name} (${COIN.ticker}) block explorer and rich list: the top 10,000 ${COIN.ticker} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''}, live blocks and a free API.`, crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`]] },
   );
 });
@@ -368,7 +368,7 @@ app.get('/address/:addr', async (c) => {
       { description: `${COIN.name} address ${a}${top ? ` labelled ${top}` : ''}: balance, labels and transaction history.`, noindex: !!after },
     );
   } catch (e) {
-    if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Address not found" body="The chain API did not recognise this address. Check the checksum." />, { noindex: true }, 404);
+    if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Address not found" body={`This does not look like a valid ${COIN.name} address. Check it for typos, or search for it instead.`} />, { noindex: true }, 404);
     throw e;
   }
 });
@@ -440,6 +440,8 @@ app.get('/block/:id', async (c) => {
     const ps = chain.blockPageSize;
     const start = Math.max(0, Math.floor((Number(c.req.query('start')) || 0) / ps) * ps);
     const isHeight = /^\d{1,10}$/.test(id);
+    // Junk ids are a 404 here, not an upstream call that answers 501 and reads as an outage.
+    if (!isHeight && !/^[0-9a-fA-F]{64}$/.test(id)) throw new NotFound(id);
     const block = await chain.block(isHeight ? id : id.toLowerCase(), c.executionCtx);
     if (!isHeight && block.id !== id.toLowerCase()) throw new NotFound();
     const first = COIN.id === 'ltc' && start === 0;
@@ -507,7 +509,7 @@ app.get('/mempool', async (c) => {
   return page(
     c,
     `${COIN.name} mempool and fees`,
-    <NetMempoolPage mp={mp} fees={fees} blocks={blocks} diff={diff} stats={stats} range={range} recent={uniq} replacements={repl} price={price} />,
+    <NetMempoolPage mp={mp} fees={fees ? projectedFees(fees, blocks) : null} blocks={blocks} diff={diff} stats={stats} range={range} recent={uniq} replacements={repl} price={price} />,
     { description: `${COIN.name} fee estimates, projected blocks, mempool size by fee rate and recent replace-by-fee activity.`, noindex: range !== '2h' },
   );
 });
@@ -981,6 +983,7 @@ api.get('/block/:id', async (c) => {
   const id = c.req.param('id');
   try {
     const isHeight = /^\d{1,10}$/.test(id);
+    if (!isHeight && !/^[0-9a-fA-F]{64}$/.test(id)) return c.json({ error: 'not found' }, 404);
     const block = await chain.block(isHeight ? id : id.toLowerCase(), c.executionCtx);
     if (!isHeight && block.id !== id.toLowerCase()) throw new NotFound();
     return c.json(block);
@@ -1138,7 +1141,7 @@ app.get('/sitemap.xml', async (c) => {
   );
 });
 
-app.notFound((c) => page(c, 'Not found', <MessagePage title="Page not found" body="Try searching for an address, transaction, block or label." />, { noindex: true }, 404));
+app.notFound((c) => (c.req.path.startsWith('/api/') ? c.json({ error: 'not found' }, 404) : page(c, 'Not found', <MessagePage title="Page not found" body="Try searching for an address, transaction, block or label." />, { noindex: true }, 404)));
 
 app.onError((err, c) => {
   console.error('error', c.req.url, err);

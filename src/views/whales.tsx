@@ -4,7 +4,7 @@ import type { Label } from '../lib/types';
 import { C } from '../lib/coin';
 import { compactLtc, date, LITOSHI, num, shortHash, usd } from '../lib/format';
 import { entityName, FLOW_RANGES, KINDS, whaleMin, type Flows, type Kind, type WhaleRow } from '../lib/whales';
-import { Addr, Card, Pager, Stat, Time } from './ui';
+import { Addr, Card, Icon, Pager, Stat, Time } from './ui';
 import { RangeTabs } from './charts';
 
 type Coverage = { from: number | null; to: number | null; n: number; scanned_at: number | null; state: { head: number; tail: number; floor: number } | null };
@@ -232,7 +232,19 @@ const cl = (v: number) => (v ? compactLtc(v) : '0');
 /** Two-sided bars: exchange inflow up, outflow down, one bar per bucket. */
 function FlowChart(props: { f: Flows }) {
   const bs = props.f.buckets;
-  if (!bs.length) return <p class="muted small">No data for this range yet.</p>;
+  if (!bs.length || bs.every((b) => !b.inflow && !b.outflow)) {
+    return (
+      <div class="x-empty">
+        <span class="x-empty-ic">
+          <Icon name="exchange" size={18} />
+        </span>
+        <p>
+          <b>No exchange transfers in this range</b>
+        </p>
+        <p class="muted small">Large moves into or out of labelled exchange wallets show up here as they are indexed. Try a longer range.</p>
+      </div>
+    );
+  }
   const W = 800, H = 200, mid = H / 2;
   const max = Math.max(...bs.map((b) => Math.max(b.inflow, b.outflow)), 1);
   const bw = W / bs.length;
@@ -282,7 +294,7 @@ export function FlowsPage(props: { f: Flows; price: number; cov: Coverage }) {
   const f = props.f;
   const net = f.inflow - f.outflow;
   const p = props.price;
-  const u = (v: number) => (p ? usd((v / LITOSHI) * p) : undefined);
+  const u = (v: number) => (p && v ? usd((v / LITOSHI) * p) : undefined);
   return (
     <>
       <div class="page-h">
@@ -295,8 +307,8 @@ export function FlowsPage(props: { f: Flows; price: number; cov: Coverage }) {
         <RangeTabs ranges={FLOW_RANGES} on={f.range} href={(r) => `/flows?range=${r}`} names={RANGE_NAMES} />
       </div>
       <div class="stats">
-        <Stat label={`Into exchanges, ${f.range}`} value={`${compactLtc(f.inflow)} ${C.ticker}`} sub={u(f.inflow)} />
-        <Stat label={`Out of exchanges, ${f.range}`} value={`${compactLtc(f.outflow)} ${C.ticker}`} sub={u(f.outflow)} />
+        <Stat label={`Into exchanges, ${f.range}`} value={`${cl(f.inflow)} ${C.ticker}`} sub={u(f.inflow)} />
+        <Stat label={`Out of exchanges, ${f.range}`} value={`${cl(f.outflow)} ${C.ticker}`} sub={u(f.outflow)} />
         <Stat label="Net flow" value={<><Net v={net} price={p} /> {C.ticker}</>} sub={net > 0 ? 'net inflow to exchanges' : net < 0 ? 'net outflow from exchanges' : 'balanced'} />
         <Stat label="Transfers counted" value={num(f.n)} sub={`${num(whaleMin())}+ ${C.ticker} each`} />
       </div>

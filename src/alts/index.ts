@@ -106,7 +106,14 @@ export async function runHourly(db: D1Database, opts: { seconds?: number; prune?
 
 /** Entry point for worker.tsx scheduled(). */
 export async function altsScheduled(db: D1Database, cron: string): Promise<void> {
-  if (cron === ALTS_CRON) console.log('alts crawl', JSON.stringify(await runCrawl(db)));
+  if (cron === ALTS_CRON) {
+    // Minute 7 also fires HOURLY_CRON, in a separate invocation with its own pacers. Its Dingocoin rich
+    // list and stats jobs already use explorer.dingocoin.com's whole rate, so the Dingo forward crawl
+    // sits this run out (it catches up 5 minutes later) and the host never sees twice its budget.
+    const clash = new Date().getUTCMinutes() === 7;
+    const chains = clash ? ALT_CHAINS.filter((c) => c !== 'dingo') : undefined;
+    console.log('alts crawl', JSON.stringify(await runCrawl(db, { chains })));
+  }
   else if (cron === HOURLY_CRON) console.log('alts hourly', JSON.stringify(await runHourly(db)));
 }
 

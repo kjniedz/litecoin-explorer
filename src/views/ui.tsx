@@ -253,7 +253,8 @@ export function TxFlow(props: { tx: Tx; labels: Map<string, Label[]>; self?: str
 }
 
 /** Line chart from [x(unix), y] points: a single-series TimeChart (gradient area, axes, hover). */
-export function LineChart(props: { points: [number, number][]; height?: number; step?: boolean; fmt?: (y: number) => string; label?: string; color?: string }) {
+/** `zero` keeps 0 on the Y axis (balances), so a tiny change on a big balance is not drawn as a cliff. */
+export function LineChart(props: { points: [number, number][]; height?: number; step?: boolean; zero?: boolean; fmt?: (y: number) => string; label?: string; color?: string }) {
   const pts = props.points;
   if (pts.length < 2) return <p class="muted small">Not enough history for a chart yet.</p>;
   const fmt = props.fmt ?? ((y: number) => String(y));
@@ -263,6 +264,7 @@ export function LineChart(props: { points: [number, number][]; height?: number; 
       lines={[{ key: 'v', name: props.label ?? 'Value', color: props.color ?? 'accent' }]}
       fmt={fmt}
       step={props.step}
+      zero={props.zero}
       height={props.height ?? 200}
       label={props.label ?? 'History'}
     />
