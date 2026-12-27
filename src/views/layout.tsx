@@ -13,7 +13,7 @@ export interface PageMeta {
   sister?: { name: string; url: string } | null;
 }
 
-const ASSET_V = '12';
+const ASSET_V = '13';
 
 export function Layout(props: { meta: PageMeta; children: Child }) {
   const { meta } = props;
@@ -22,7 +22,7 @@ export function Layout(props: { meta: PageMeta; children: Child }) {
     ['/rich-list', 'Rich List'],
     ['/labels', 'Registry'],
     ['/blocks', 'Blocks'],
-    ...(C.id === 'ltc' ? [['/mweb', 'MWEB']] : []),
+    ...(C.id === 'ltc' ? [['/mining', 'Mining'], ['/graphs', 'Graphs'], ['/mweb', 'MWEB']] : []),
     ['/mempool', 'Mempool'],
     ['/api', 'API'],
   ];
@@ -87,6 +87,7 @@ export function Layout(props: { meta: PageMeta; children: Child }) {
             <div class="foot-links">
               <a href="/labels/new">Add a label</a>
               <a href="/api">API</a>
+              {C.id === 'ltc' ? <a href="/tx/push">Broadcast tx</a> : null}
               <a href="https://github.com/kjniedz/litecoin-explorer">Source</a>
               <span class="muted">Data: {C.sources}</span>
             </div>

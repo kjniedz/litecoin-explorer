@@ -7,6 +7,7 @@ import { isCoinbase, mwebHint, netFor } from '../lib/chain';
 import { addressType } from '../lib/address';
 import { isHogAddr, peginKernel } from '../lib/mweb';
 import { MwebFlowsCard } from './mweb';
+import { DifficultyCard, FeeTiers } from './network';
 import { ago, bytes, compactLtc, date, hashrate, LITOSHI, num, pct, shortHash, usd } from '../lib/format';
 import { Addr, Amount, AutoTag, Card, Copy, Delta, LabelChip, LineChart, Pager, Stat, Time, TxFlow, TxLink, Usd } from './ui';
 
@@ -166,9 +167,11 @@ export function HomePage(props: {
   recentLabels: Label[];
   meta: { source: string; at: number } | null;
   mweb?: number | null;
+  network?: { fees: any; diff: any; price: number } | null;
 }) {
   const s = props.stats;
   const supply = s?.supply || 1;
+  const net = props.network;
   return (
     <>
       <section class="hero">
@@ -194,6 +197,18 @@ export function HomePage(props: {
       >
         {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={s} compact mweb={props.mweb} /> : <p class="muted">The rich list is loading for the first time. Check back in a minute.</p>}
       </Card>
+      {net ? (
+        <div class="grid-2">
+          {net.fees ? (
+            <Card title="Transaction fees" right={<a href="/mempool">Mempool →</a>}>
+              <FeeTiers fees={net.fees} price={net.price} />
+            </Card>
+          ) : (
+            <div />
+          )}
+          {net.diff ? <DifficultyCard d={net.diff} compact /> : <div />}
+        </div>
+      ) : null}
       <div class="grid-2">
         <Card title="Latest blocks" right={<a href="/blocks">All blocks →</a>}>
           <BlocksTable blocks={props.blocks.slice(0, 8)} compact />
@@ -558,7 +573,7 @@ export function LabelForm(props: { address?: string; turnstileKey?: string; erro
 
 // ---------- tx ----------
 
-export function TxPage(props: { tx: Tx; labels: Map<string, Label[]>; tip: number; price: number }) {
+export function TxPage(props: { tx: Tx; labels: Map<string, Label[]>; tip: number; price: number; extra?: Child }) {
   const { tx } = props;
   const cb = isCoinbase(tx);
   const totalIn = tx.vin.reduce((s, i) => s + (i.prevout?.value ?? 0), 0);
@@ -581,6 +596,7 @@ export function TxPage(props: { tx: Tx; labels: Map<string, Label[]>; tip: numbe
         <Stat label="Fee" value={cb ? 'none (coinbase)' : <Amount lit={tx.fee} />} sub={cb ? undefined : `${(tx.fee / vsize).toFixed(2)} ${C.small}/vB`} />
         <Stat label="Size" value={`${num(vsize)} vB`} sub={`${num(tx.size)} B · ${num(tx.weight)} WU`} />
       </div>
+      {props.extra}
       {mweb === 'MWEB HogEx' ? (
         <p class="note small">
           This is the HogEx (integrating transaction) of block{' '}
@@ -690,6 +706,7 @@ export function BlocksTable(props: { blocks: Block[]; compact?: boolean }) {
             {props.compact ? null : <th class="r hide-s">Size</th>}
             {props.compact ? null : <th class="r hide-s">Output</th>}
             <th class="r hide-s">Fees</th>
+            {props.compact || C.id !== 'ltc' ? null : <th class="r hide-m">Median fee</th>}
             {props.compact ? null : <th class="hide-m">Miner</th>}
           </tr>
         </thead>
@@ -706,13 +723,22 @@ export function BlocksTable(props: { blocks: Block[]; compact?: boolean }) {
               {props.compact ? null : <td class="r hide-s">{bytes(b.size)}</td>}
               {props.compact ? null : <td class="r hide-s">{b.extras?.totalOutputAmt !== undefined ? compactLtc(b.extras.totalOutputAmt) + ' ' + C.ticker : ''}</td>}
               <td class="r hide-s">{b.extras?.totalFees !== undefined ? <Amount lit={b.extras.totalFees} unit={false} /> : ''}</td>
-              {props.compact ? null : <td class="hide-m">{b.extras?.pool?.name && b.extras.pool.name !== 'Unknown' ? b.extras.pool.name : b.extras?.coinbaseAddress ? <a class="mono small" href={`/address/${b.extras.coinbaseAddress}`}>{shortHash(b.extras.coinbaseAddress, 6)}</a> : <span class="muted">unknown</span>}</td>}
+              {props.compact || C.id !== 'ltc' ? null : <td class="r hide-m">{medFee(b)}</td>}
+              {props.compact ? null : <td class="hide-m">{b.extras?.pool?.name && b.extras.pool.name !== 'Unknown' ? (C.id === 'ltc' ? <a href={`/mining/pool/${b.extras.pool.slug}`}>{b.extras.pool.name}</a> : b.extras.pool.name) : b.extras?.coinbaseAddress ? <a class="mono small" href={`/address/${b.extras.coinbaseAddress}`}>{shortHash(b.extras.coinbaseAddress, 6)}</a> : <span class="muted">unknown</span>}</td>}
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   );
+}
+
+function medFee(b: Block) {
+  const x: any = b.extras;
+  const fr: number[] | undefined = x?.feeRange;
+  if (!fr?.length) return '';
+  const m = x.medianFee || fr[3] || 0;
+  return `~${m >= 10 ? m.toFixed(0) : m.toFixed(1)} ${C.small}/vB`;
 }
 
 export function BlocksPage(props: { blocks: Block[]; from: number | null }) {
@@ -760,7 +786,7 @@ export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, 
         <Stat label="Size" value={bytes(b.size)} sub={`${num(b.weight)} WU`} />
         {b.extras?.reward !== undefined ? <Stat label="Reward" value={<Amount lit={b.extras.reward} />} sub={b.extras.totalFees !== undefined ? <>fees <Amount lit={b.extras.totalFees} /></> : undefined} /> : null}
         {b.extras?.totalOutputAmt !== undefined ? <Stat label="Total output" value={`${compactLtc(b.extras.totalOutputAmt)} ${C.ticker}`} sub={<Usd lit={b.extras.totalOutputAmt} price={props.price} />} /> : null}
-        <Stat label="Miner" value={b.extras?.pool?.name && b.extras.pool.name !== 'Unknown' ? b.extras.pool.name : minerAddr ? 'payout address' : 'unknown'} sub={minerAddr ? <a class="mono" href={`/address/${minerAddr}`}>{shortHash(minerAddr, 6)}</a> : undefined} />
+        <Stat label="Miner" value={b.extras?.pool?.name && b.extras.pool.name !== 'Unknown' ? (C.id === 'ltc' ? <a href={`/mining/pool/${b.extras.pool.slug}`}>{b.extras.pool.name}</a> : b.extras.pool.name) : minerAddr ? 'payout address' : 'unknown'} sub={minerAddr ? <a class="mono" href={`/address/${minerAddr}`}>{shortHash(minerAddr, 6)}</a> : undefined} />
       </div>
       {props.start === 0 ? props.extra : null}
       <Card title={`Transactions ${props.start + 1}-${Math.min(props.start + ps, b.tx_count)} of ${num(b.tx_count)}`}>
@@ -1115,6 +1141,8 @@ export function ApiPage(props: { base: string }) {
       ? ([
           ['/api/v1/mweb', 'Coins held in MWEB and the last 24h of peg-ins, peg-outs, kernels and fees.'],
           ['/api/v1/mweb/flows/{address}', 'Peg-ins funded by, and peg-outs paid to, one address.'],
+          ['/api/v1/fees', 'Recommended fee rates, projected next blocks and mempool size.'],
+          ['/api/v1/mining?range=1w', 'Hashrate, difficulty adjustment estimate, miner revenue and the pool ranking (range 24h to all).'],
         ] as [string, string][])
       : []),
     ['POST /api/v1/labels', 'Submit a label. JSON body: {address, name, category, url?, note?}. Rate limited.'],

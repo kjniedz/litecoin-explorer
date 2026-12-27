@@ -12,6 +12,8 @@ import { mweb, sumBuckets } from './lib/mweb';
 import { flowCoverage, flowsForAddresses, indexMweb, largestFlows, topCounterparties } from './lib/mwebflow';
 import { MwebBlockSection, MwebBlocksPage, MwebKernelPage, MwebOutputPage, MwebPage } from './views/mweb';
 import { kvGet } from './lib/kv';
+import { etaFor, MINING_RANGES, pickRange, poolHistory, setSpaceDb, space, STAT_RANGES, warmCharts } from './lib/space';
+import { BlockFeesSection, BroadcastPage, GRAPHS, graphBody, GraphsPage, MiningPage, NetMempoolPage, PoolPage, PoolsPage, TxNetworkCard, type GraphId } from './views/network';
 import { allLabelsForAddress, clientHash, labelsFor, myVotes, rateLimit, submitLabel, verifyTurnstile, vote, HIDE_SCORE } from './lib/labels';
 import { day, LITOSHI } from './lib/format';
 import { Layout, type PageMeta } from './views/layout';
@@ -39,6 +41,7 @@ function useEnv(env: Env) {
   setCoin(env.CHAIN);
   setSoChainKey(env.SOCHAIN_KEY);
   setBlockchairKey(env.BLOCKCHAIR_KEY);
+  setSpaceDb(env.DB);
 }
 app.use('*', async (c, next) => {
   useEnv(c.env);
@@ -153,11 +156,14 @@ app.get('/', async (c) => {
     richMeta(c.env),
     mwebBalance(c),
   ]);
+  const [fees, diff, price] = COIN.id === 'ltc'
+    ? await Promise.all([chain.fees(c.executionCtx).catch(() => null), space.diffAdj(c.executionCtx).catch(() => null), chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0)])
+    : [null, null, 0];
   const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
   return page(
     c,
     c.env.SITE_NAME,
-    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} />,
+    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees, diff, price } : null} />,
     { description: `Top 10,000 richest ${COIN.name} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''} and a transaction explorer.` },
   );
 });
@@ -313,13 +319,46 @@ app.get('/address/:addr', async (c) => {
   }
 });
 
+const ltcOnly = (c: C) => (COIN.id === 'ltc' ? null : page(c, 'Not found', <MessagePage title="Not available" body={`Mining data is not available for ${COIN.name} yet.`} />, { noindex: true }, 404));
+
+app.get('/tx/push', (c) => {
+  const no = ltcOnly(c);
+  if (no) return no;
+  return page(c, 'Broadcast a transaction', <BroadcastPage />, { noindex: true });
+});
+
+app.post('/tx/push', async (c) => {
+  const no = ltcOnly(c);
+  if (no) return no;
+  const form = await c.req.parseBody();
+  const hex = String(form.hex ?? '').trim().replace(/\s+/g, '');
+  if (!/^[0-9a-fA-F]{120,400000}$/.test(hex) || hex.length % 2) return page(c, 'Broadcast a transaction', <BroadcastPage hex={hex} error="That is not a raw transaction in hex." />, { noindex: true }, 400);
+  if (!(await rateLimit(c.env.DB, 'push:' + (await clientHash(c.req.raw, c.env)), 20, 3600))) return page(c, 'Broadcast a transaction', <BroadcastPage hex={hex} error="Too many broadcasts from your connection. Try later." />, { noindex: true }, 429);
+  const r = await fetch('https://litecoinspace.org/api/tx', { method: 'POST', body: hex, headers: { 'content-type': 'text/plain' }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const text = r ? (await r.text()).trim() : 'The network relay did not answer.';
+  if (r?.ok && /^[0-9a-f]{64}$/.test(text)) return c.redirect(`/tx/${text}`, 303);
+  return page(c, 'Broadcast a transaction', <BroadcastPage hex={hex} error={`Rejected: ${text.slice(0, 300)}`} />, { noindex: true }, 400);
+});
+
 app.get('/tx/:id', async (c) => {
   const id = c.req.param('id').toLowerCase();
   if (!isTxid(id)) return page(c, 'Not found', <MessagePage title="Not a transaction id" body="Transaction ids are 64 hex characters." />, { noindex: true }, 404);
   try {
     const [tx, tip, price] = await Promise.all([chain.tx(id, c.executionCtx), chain.tipHeight(c.executionCtx).catch(() => 0), chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0)]);
-    const labels = await labelsFor(c.env.DB, ioAddresses([tx]));
-    return page(c, `Transaction ${id.slice(0, 12)}…`, <TxPage tx={tx} labels={labels} tip={tip} price={price} />, { description: `${COIN.name} transaction ${id}` });
+    const ctx = c.executionCtx;
+    const ltc = COIN.id === 'ltc';
+    const [labels, firstSeen, cpfp, rbf, pblocks] = await Promise.all([
+      labelsFor(c.env.DB, ioAddresses([tx])),
+      ltc && !tx.status.confirmed ? space.firstSeen(id, ctx).catch(() => null) : Promise.resolve(null),
+      ltc && !tx.status.confirmed ? space.cpfp(id, ctx).catch(() => null) : Promise.resolve(null),
+      ltc ? space.rbf(id, ctx).catch(() => null) : Promise.resolve(null),
+      ltc && !tx.status.confirmed ? space.mempoolBlocks(ctx).catch(() => []) : Promise.resolve([]),
+    ]);
+    const feeRate = tx.weight ? tx.fee / (tx.weight / 4) : 0;
+    const extra = ltc ? (
+      <TxNetworkCard confirmed={tx.status.confirmed} feeRate={feeRate} firstSeen={firstSeen} eta={tx.status.confirmed ? null : etaFor(cpfp?.effectiveFeePerVsize ?? feeRate, pblocks, COIN.blockSeconds)} cpfp={cpfp} rbf={rbf} txid={id} />
+    ) : null;
+    return page(c, `Transaction ${id.slice(0, 12)}…`, <TxPage tx={tx} labels={labels} tip={tip} price={price} extra={extra} />, { description: `${COIN.name} transaction ${id}` });
   } catch (e) {
     if (e instanceof NotFound) {
       // maybe it is a block hash
@@ -346,18 +385,28 @@ app.get('/block/:id', async (c) => {
     const ps = chain.blockPageSize;
     const start = Math.max(0, Math.floor((Number(c.req.query('start')) || 0) / ps) * ps);
     const block = await chain.block(/^\d+$/.test(id) ? id : id.toLowerCase(), c.executionCtx);
-    const [txs, tip, price, mb] = await Promise.all([
+    const first = COIN.id === 'ltc' && start === 0;
+    const [txs, tip, price, mb, summary, audit] = await Promise.all([
       chain.blockTxs(block.id, start, c.executionCtx),
       chain.tipHeight(c.executionCtx).catch(() => 0),
       chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0),
-      COIN.id === 'ltc' && start === 0 ? mweb.block(block.id, c.executionCtx).catch(() => null) : Promise.resolve(null),
+      first ? mweb.block(block.id, c.executionCtx).catch(() => null) : Promise.resolve(null),
+      first ? space.blockSummary(block.id, c.executionCtx).catch(() => null) : Promise.resolve(null),
+      first ? space.audit(block.id, c.executionCtx).catch(() => null) : Promise.resolve(null),
     ]);
     const pegoutAddrs = (mb?.hogEx?.pegoutOutputs ?? []).map((o) => o.addresses?.[0]).filter((x): x is string => !!x);
-    const labels = await labelsFor(c.env.DB, [...ioAddresses(txs), ...pegoutAddrs]);
+    const labels = await labelsFor(c.env.DB, [...ioAddresses(txs), ...pegoutAddrs, ...((block.extras as any)?.coinbaseAddresses ?? [])]);
     return page(
       c,
       `Block ${block.height}`,
-      <BlockPage block={block} txs={txs} labels={labels} tip={tip} price={price} start={start} pageSize={ps} extra={mb ? <MwebBlockSection d={mb} labels={labels} /> : null} />,
+      <BlockPage block={block} txs={txs} labels={labels} tip={tip} price={price} start={start} pageSize={ps} extra={
+        first ? (
+          <>
+            <BlockFeesSection b={block} summary={summary} audit={audit} labels={labels} />
+            {mb ? <MwebBlockSection d={mb} labels={labels} /> : null}
+          </>
+        ) : null
+      } />,
       { description: `${COIN.name} block ${block.height}` },
     );
   } catch (e) {
@@ -374,11 +423,112 @@ app.get('/blocks', async (c) => {
 });
 
 app.get('/mempool', async (c) => {
-  const [mp, recent, fees] = await Promise.all([chain.mempool(c.executionCtx), chain.mempoolRecent(c.executionCtx), chain.fees(c.executionCtx).catch(() => null)]);
+  const ctx = c.executionCtx;
+  if (COIN.id !== 'ltc') {
+    const [mp, recent, fees] = await Promise.all([chain.mempool(ctx), chain.mempoolRecent(ctx), chain.fees(ctx).catch(() => null)]);
+    const seen = new Set<string>();
+    const uniq = recent.filter((r) => (seen.has(r.txid) ? false : (seen.add(r.txid), true)));
+    return page(c, `${COIN.name} mempool`, <MempoolPage mp={mp} recent={uniq} fees={fees} />);
+  }
+  const range = pickRange(c.req.query('range'), STAT_RANGES, '2h');
+  const [mp, recent, fees, blocks, diff, stats, repl, price] = await Promise.all([
+    space.mempoolInfo(ctx),
+    chain.mempoolRecent(ctx).catch(() => []),
+    chain.fees(ctx).catch(() => null),
+    space.mempoolBlocks(ctx).catch(() => []),
+    space.diffAdj(ctx).catch(() => null),
+    space.stats(range, ctx).catch(() => null),
+    space.replacements(ctx).catch(() => []),
+    chain.prices(ctx).then((p) => p.USD).catch(() => 0),
+  ]);
   const seen = new Set<string>();
   const uniq = recent.filter((r) => (seen.has(r.txid) ? false : (seen.add(r.txid), true)));
-  return page(c, `${COIN.name} mempool`, <MempoolPage mp={mp} recent={uniq} fees={fees} />);
+  return page(
+    c,
+    `${COIN.name} mempool and fees`,
+    <NetMempoolPage mp={mp} fees={fees} blocks={blocks} diff={diff} stats={stats} range={range} recent={uniq} replacements={repl} price={price} />,
+    { description: `${COIN.name} fee estimates, projected blocks, mempool size by fee rate and recent replace-by-fee activity.`, noindex: range !== '2h' },
+  );
 });
+
+// ---------- mining, graphs, broadcast (Litecoin) ----------
+
+
+app.get('/mining', async (c) => {
+  const no = ltcOnly(c);
+  if (no) return no;
+  const ctx = c.executionCtx;
+  const [diff, pools, hr, reward, adj, blocks, price] = await Promise.all([
+    space.diffAdj(ctx).catch(() => null),
+    space.pools('1w', ctx).catch(() => null),
+    space.hashrate('3m', ctx).catch(() => null),
+    space.rewardStats(144, ctx).catch(() => null),
+    space.adjustments('1y', ctx).catch(() => []),
+    chain.blocks(undefined, ctx).catch(() => []),
+    chain.prices(ctx).then((p) => p.USD).catch(() => 0),
+  ]);
+  return page(c, `${COIN.name} mining`, <MiningPage diff={diff} pools={pools} hr={hr} reward={reward} adjustments={adj} blocks={blocks} price={price} />, {
+    description: `${COIN.name} hashrate, difficulty adjustment, mining pool ranking and miner revenue.`,
+  });
+});
+
+app.get('/mining/pools', async (c) => {
+  const no = ltcOnly(c);
+  if (no) return no;
+  const range = pickRange(c.req.query('range'), MINING_RANGES, '1w');
+  const pools = await space.pools(range, c.executionCtx).catch(() => null);
+  return page(c, `${COIN.name} mining pools`, <PoolsPage pools={pools} range={range} />, { description: `${COIN.name} mining pools ranked by blocks found.`, noindex: range !== '1w' });
+});
+
+app.get('/mining/pool/:slug', async (c) => {
+  const no = ltcOnly(c);
+  if (no) return no;
+  const slug = c.req.param('slug').toLowerCase();
+  if (!/^[a-z0-9-]{1,60}$/.test(slug)) return page(c, 'Not found', <MessagePage title="Pool not found" body="No pool with this name." />, { noindex: true }, 404);
+  const bq = c.req.query('before');
+  const before = bq && /^\d+$/.test(bq) ? Number(bq) : null;
+  const ctx = c.executionCtx;
+  try {
+    const [d, hr, blocks, price] = await Promise.all([
+      space.pool(slug, ctx),
+      poolHistory(slug, ctx).catch(() => null),
+      space.poolBlocks(slug, before, ctx).catch(() => []),
+      chain.prices(ctx).then((p) => p.USD).catch(() => 0),
+    ]);
+    const labels = await labelsFor(c.env.DB, d.pool.addresses);
+    return page(c, `${d.pool.name} mining pool`, <PoolPage d={d} hr={hr} blocks={blocks.slice(0, 15)} before={before} labels={labels} price={price} />, {
+      description: `${d.pool.name}: ${COIN.name} blocks mined, hashrate and share.`,
+      noindex: before !== null,
+    });
+  } catch (e) {
+    if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Pool not found" body="No pool with this name." />, { noindex: true }, 404);
+    throw e;
+  }
+});
+
+app.get('/graphs', async (c) => {
+  const no = ltcOnly(c);
+  if (no) return no;
+  const g = GRAPHS.find((x) => x.id === c.req.query('chart')) ?? GRAPHS[0];
+  const range = pickRange(c.req.query('range'), g.ranges, g.dflt);
+  const ctx = c.executionCtx;
+  const id = g.id as GraphId;
+  const data = await (async () => {
+    if (id === 'hashrate') return space.hashrate(range, ctx);
+    if (id === 'difficulty') {
+      const [h, a] = await Promise.all([space.hashrate(range, ctx), space.adjustments(range === 'all' ? 'all' : '1y', ctx).catch(() => [])]);
+      return { ...h, adjustments: a };
+    }
+    if (id === 'dominance') return space.dominance(range, ctx);
+    if (id === 'mempool' || id === 'txrate') return space.stats(range, ctx);
+    return space.blockSeries(id, range, ctx);
+  })().catch(() => null);
+  return page(c, `${COIN.name} ${g.name.toLowerCase()} chart`, <GraphsPage chart={id} range={range} body={graphBody(id, data)} />, {
+    description: `${COIN.name} ${g.name.toLowerCase()} history chart.`,
+    noindex: range !== g.dflt,
+  });
+});
+
 
 // ---------- MWEB (Litecoin) ----------
 
@@ -667,6 +817,7 @@ app.post('/admin/run/:job', async (c) => {
   if (job === 'stats') return c.json(await refreshStats(c.env));
   if (job === 'deep') return c.json(await refreshDeep(c.env, Number(c.req.query('n')) || 6));
   if (job === 'mweb' && COIN.id === 'ltc') return c.json(await indexMweb(c.env, Number(c.req.query('n')) || 50));
+  if (job === 'charts' && COIN.id === 'ltc') return c.json(await warmCharts(Number(c.req.query('n')) || 3));
   return c.json({ error: 'unknown job' }, 404);
 });
 
@@ -825,6 +976,32 @@ api.get('/mweb/flows/:address', async (c) => {
   });
 });
 
+api.get('/fees', async (c) => {
+  if (COIN.id !== 'ltc') return c.json({ error: 'not available' }, 404);
+  const ctx = c.executionCtx;
+  const [recommended, projected, mempool] = await Promise.all([chain.fees(ctx), space.mempoolBlocks(ctx).catch(() => []), space.mempoolInfo(ctx).catch(() => null)]);
+  return c.json({ unit: `${COIN.small}/vB`, recommended, projected_blocks: projected, mempool: mempool ? { count: mempool.count, vsize: mempool.vsize, total_fee: mempool.total_fee } : null });
+});
+
+api.get('/mining', async (c) => {
+  if (COIN.id !== 'ltc') return c.json({ error: 'not available' }, 404);
+  const ctx = c.executionCtx;
+  const range = pickRange(c.req.query('range'), MINING_RANGES, '1w');
+  const [hr, diff, pools, reward] = await Promise.all([
+    space.hashrate('1m', ctx).catch(() => null),
+    space.diffAdj(ctx).catch(() => null),
+    space.pools(range, ctx).catch(() => null),
+    space.rewardStats(144, ctx).catch(() => null),
+  ]);
+  return c.json({
+    hashrate: hr?.currentHashrate ?? null,
+    difficulty: hr?.currentDifficulty ?? null,
+    difficulty_adjustment: diff,
+    reward_stats_144: reward,
+    pools: pools ? { range, blocks: pools.blockCount, estimated_hashrate: pools.lastEstimatedHashrate, pools: pools.pools.map((p) => ({ rank: p.rank, name: p.name, slug: p.slug, blocks: p.blockCount, share: p.blockCount / (pools.blockCount || 1), empty_blocks: p.emptyBlocks })) } : null,
+  });
+});
+
 app.route('/api/v1', api);
 
 app.get('/api', (c) => page(c, 'API', <ApiPage base={c.env.SITE_URL} />, { description: `Free JSON API for the ${COIN.name} rich list and address label registry.` }));
@@ -835,7 +1012,7 @@ app.get('/sitemap.xml', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT address FROM rich_list ORDER BY rank LIMIT 1000').all<{ address: string }>();
   const { results: ents } = await c.env.DB.prepare(`SELECT DISTINCT entity FROM labels WHERE entity IS NOT NULL AND status != 'hidden' AND category != 'cluster' LIMIT 1000`).all<{ entity: string }>();
   const base = c.env.SITE_URL;
-  const urls = ['/', '/rich-list', '/labels', '/blocks', '/api', ...(COIN.id === 'ltc' ? ['/mweb', '/mweb/blocks'] : []), ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
+  const urls = ['/', '/rich-list', '/labels', '/blocks', '/api', ...(COIN.id === 'ltc' ? ['/mweb', '/mweb/blocks', '/mining', '/mining/pools', '/mempool', ...GRAPHS.map((g) => `/graphs?chart=${g.id}`)] : []), ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
   return c.body(
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${base}${u}</loc></url>`).join('')}</urlset>`,
     200,

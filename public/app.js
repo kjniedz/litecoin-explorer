@@ -89,6 +89,38 @@
     if (c && !confirm(c.getAttribute('data-confirm'))) e.preventDefault();
   });
 
+  // chart crosshair + tooltip (charts render fully without this)
+  document.querySelectorAll('[data-tc]').forEach(function (fig) {
+    var d;
+    try { d = JSON.parse(fig.getAttribute('data-tc')); } catch (e) { return; }
+    var plot = fig.querySelector('.tc-plot');
+    if (!plot || !d.p || d.p.length < 2) return;
+    var cross = document.createElement('div'); cross.className = 'tc-cross';
+    var tip = document.createElement('div'); tip.className = 'tc-tip';
+    plot.appendChild(cross); plot.appendChild(tip);
+    function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    function show(clientX) {
+      var r = plot.getBoundingClientRect();
+      var f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+      var lo = 0, hi = d.p.length - 1;
+      while (hi - lo > 1) { var m = (lo + hi) >> 1; if (d.p[m] < f) lo = m; else hi = m; }
+      var i = Math.abs(d.p[lo] - f) <= Math.abs(d.p[hi] - f) ? lo : hi;
+      var x = d.p[i] * r.width;
+      cross.style.left = x + 'px'; cross.style.display = 'block';
+      var h = '<b>' + esc(d.t[i]) + '</b>';
+      d.s.forEach(function (s) { h += '<div><i class="key" style="background:var(--' + s.c + ')"></i><span>' + esc(s.n) + '</span><span>' + esc(s.v[i]) + '</span></div>'; });
+      tip.innerHTML = h; tip.style.display = 'block';
+      var w = tip.offsetWidth;
+      tip.style.left = (x + 12 + w > r.width ? Math.max(0, x - 12 - w) : x + 12) + 'px';
+    }
+    function hide() { cross.style.display = 'none'; tip.style.display = 'none'; }
+    plot.addEventListener('mousemove', function (e) { show(e.clientX); });
+    plot.addEventListener('mouseleave', hide);
+    plot.addEventListener('touchstart', function (e) { show(e.touches[0].clientX); }, { passive: true });
+    plot.addEventListener('touchmove', function (e) { show(e.touches[0].clientX); }, { passive: true });
+    plot.addEventListener('touchend', function () { setTimeout(hide, 1500); });
+  });
+
   // "/" focuses search
   document.addEventListener('keydown', function (e) {
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {

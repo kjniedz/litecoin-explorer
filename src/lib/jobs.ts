@@ -4,6 +4,7 @@ import { kvGet, kvSet } from './kv';
 import { day } from './format';
 import { C } from './coin';
 import { indexMweb } from './mwebflow';
+import { warmCharts } from './space';
 
 const UA = { 'user-agent': 'scrypt-explorer/1.0', accept: 'application/json' };
 const now = () => Math.floor(Date.now() / 1000);
@@ -422,6 +423,7 @@ export async function runScheduled(env: Env, cron: string): Promise<void> {
     console.log('enriched', await enrichAddresses(env, C.id === 'ltc' ? 30 : 3));
     console.log('deep', await refreshDeep(env).catch((e) => String(e)));
     if (C.id === 'ltc') console.log('mweb', await indexMweb(env).catch((e) => String(e)));
+    if (C.id === 'ltc') console.log('charts', await warmCharts(2).catch((e) => String(e)));
   }
   if (cron === '7 * * * *' && new Date().getUTCHours() === 3) {
     await env.DB.prepare('DELETE FROM rich_daily WHERE day < ?').bind(day(now() - 400 * 86400)).run();

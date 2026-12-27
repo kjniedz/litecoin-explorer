@@ -92,7 +92,7 @@ export interface ChainApi {
   fees(ctx?: Ctx): Promise<Fees>;
 }
 
-type FetchOpts = { ttl: number; ctx?: Ctx; headers?: Record<string, string>; text?: boolean };
+type FetchOpts = { ttl: number; ctx?: Ctx; headers?: Record<string, string>; text?: boolean; timeout?: number };
 
 /** fetch + edge cache. 400/404 become NotFound. */
 export async function cachedFetch(url: string, o: FetchOpts): Promise<string> {
@@ -102,7 +102,7 @@ export async function cachedFetch(url: string, o: FetchOpts): Promise<string> {
   if (hit) return hit.text();
   const res = await fetch(url, {
     headers: { accept: o.text ? 'text/plain' : 'application/json', 'user-agent': 'scrypt-explorer/1.0', ...o.headers },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(o.timeout ?? 10_000),
   });
   if (res.status === 400 || res.status === 404) throw new NotFound(await res.text());
   if (!res.ok) throw new Error(`upstream ${res.status} for ${url.replace(/key=[^&]+/, 'key=***')}`);

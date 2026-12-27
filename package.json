@@ -1,6 +1,6 @@
 {
   "name": "litecoin-explorer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Litecoin and Dogecoin rich lists, open address label registry and block explorers on Cloudflare Workers",
   "scripts": {
     "dev": "wrangler dev --port 8811",
