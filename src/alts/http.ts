@@ -1,6 +1,7 @@
 // Polite upstream access for the crawlers: a per-host pacer (requests per second + concurrency), a
 // per-run request budget (Workers cap subrequests per invocation), a wall-clock deadline, timeouts and
 // backoff on 429 / 5xx. No edge cache here: crawl responses are read once.
+import { tfetch } from '../lib/health';
 
 export class OutOfBudget extends Error {
   constructor() {
@@ -76,7 +77,7 @@ export class Run {
       if (this.left() <= 0) throw new OutOfBudget();
       this.used++;
       const res = await this.hosts.pacer(host)
-        .run(() => fetch(url, { headers: { accept: 'application/json, text/plain', 'user-agent': 'scryptscan/1.0 (+https://scryptscan.com)' }, signal: AbortSignal.timeout(timeout) }))
+        .run(() => tfetch(url, { headers: { accept: 'application/json, text/plain', 'user-agent': 'scryptscan/1.0 (+https://scryptscan.com)' }, signal: AbortSignal.timeout(timeout) }))
         .catch((e: unknown) => {
           lastErr = String(e);
           return null;

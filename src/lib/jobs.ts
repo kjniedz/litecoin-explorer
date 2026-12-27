@@ -8,6 +8,7 @@ import { indexMweb } from './mwebflow';
 import { warmCharts } from './space';
 import { accessHeaders } from './access';
 import { pruneWhales, relabelWhales, scanWhales, whaleScanDue } from './whales';
+import { tfetch } from './health';
 
 const UA = { 'user-agent': 'scryptscan/1.0', accept: 'application/json' };
 const now = () => Math.floor(Date.now() / 1000);
@@ -29,7 +30,7 @@ const signedCoins = (v: string) => (v.startsWith('-') ? -coins(v.slice(1)) : coi
 async function fromSoChainApi(env: Env, pages: number): Promise<RichIn[]> {
   const out: RichIn[] = [];
   for (let p = 1; p <= pages; p++) {
-    const res = await fetch(`${SO}/rich_list/${C.sochain}?page=${p}&page_size=100`, { headers: soHeaders(env) });
+    const res = await tfetch(`${SO}/rich_list/${C.sochain}?page=${p}&page_size=100`, { headers: soHeaders(env) });
     if (!res.ok) throw new Error(`sochain rich_list ${res.status} at page ${p}`);
     const j = (await res.json()) as {
       data: {
@@ -56,7 +57,7 @@ async function fromBlockchair(env: Env, first: number, pages: number): Promise<R
   const out: RichIn[] = [];
   for (let p = first; p < first + pages; p++) {
     const key = env.BLOCKCHAIR_KEY ? `&key=${env.BLOCKCHAIR_KEY}` : '';
-    const res = await fetch(`https://api.blockchair.com/${C.slug}/addresses?limit=100&offset=${p * 100}${key}`, { headers: UA });
+    const res = await tfetch(`https://api.blockchair.com/${C.slug}/addresses?limit=100&offset=${p * 100}${key}`, { headers: UA });
     if (!res.ok) throw new Error(`blockchair ${res.status} at page ${p}`);
     const j = (await res.json()) as { data: { address: string; balance: number }[] };
     if (!j.data?.length) break;
@@ -70,7 +71,7 @@ async function fromSoChainHtml(pages: number): Promise<RichIn[]> {
   const out: RichIn[] = [];
   const net = C.sochain.toLowerCase();
   for (let p = 1; p <= pages; p++) {
-    const res = await fetch(`https://sochain.com/${net}/rich-list${p > 1 ? `?page=${p}` : ''}`, {
+    const res = await tfetch(`https://sochain.com/${net}/rich-list${p > 1 ? `?page=${p}` : ''}`, {
       headers: { 'user-agent': 'Mozilla/5.0 (compatible; scryptscan/1.0)' },
     });
     if (!res.ok) break;
@@ -93,7 +94,7 @@ async function fromIndexer(env: Env, offset: number, count: number): Promise<Ric
   const headers = { ...UA, ...accessHeaders(env), ...(env.INDEXER_TOKEN ? { 'x-indexer-token': env.INDEXER_TOKEN } : {}) };
   const out: RichIn[] = [];
   for (let off = offset; off < offset + count; off += 1000) {
-    const res = await fetch(`${base}/v1/${C.id}/richlist?offset=${off}&limit=${Math.min(1000, offset + count - off)}`, { headers, signal: AbortSignal.timeout(20_000) });
+    const res = await tfetch(`${base}/v1/${C.id}/richlist?offset=${off}&limit=${Math.min(1000, offset + count - off)}`, { headers, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`indexer richlist ${res.status} at offset ${off}`);
     const j = (await res.json()) as { items: { address: string; kind: string; balance_sats: string; tx_count: number }[] };
     // Bare multisig rows (#multisig:a,b) are ranked by the indexer but are not addresses: skip them here.
@@ -227,7 +228,7 @@ type DeepState = { cursor: number | null; started: number; done_at: number | nul
 async function blockchairBelow(env: Env, max: number, exact = false, offset = 0): Promise<RichIn[]> {
   const key = env.BLOCKCHAIR_KEY ? `&key=${env.BLOCKCHAIR_KEY}` : '';
   const q = exact ? `${max}` : `..${max}`;
-  const res = await fetch(`https://api.blockchair.com/${C.slug}/addresses?q=balance(${q})&limit=100&offset=${offset}${key}`, { headers: UA });
+  const res = await tfetch(`https://api.blockchair.com/${C.slug}/addresses?q=balance(${q})&limit=100&offset=${offset}${key}`, { headers: UA });
   if (!res.ok) throw new Error(`blockchair ${res.status} below ${max}`);
   const j = (await res.json()) as { data: { address: string; balance: number }[] | null };
   return j.data ?? [];
@@ -358,7 +359,7 @@ export async function refreshStats(env: Env): Promise<NetStats> {
   const bcPrev = await kvGet<Record<string, any>>(env.DB, 'blockchair:stats');
   if (!bcPrev || now() - bcPrev.updated_at > 1800) {
     try {
-      const res = await fetch(`https://api.blockchair.com/${C.slug}/stats`, { headers: UA });
+      const res = await tfetch(`https://api.blockchair.com/${C.slug}/stats`, { headers: UA });
       if (res.ok) {
         bc = ((await res.json()) as { data: Record<string, any> }).data;
         await kvSet(env.DB, 'blockchair:stats', bc);
@@ -392,7 +393,7 @@ export async function refreshStats(env: Env): Promise<NetStats> {
     let exactTx = false;
     try {
       const t = now();
-      const res = await fetch(`https://sochain.com/api/v3/charts/${C.sochain}/tx_count/hour?from=${t - 86400}&to=${t}`, { headers: soHeaders(env) });
+      const res = await tfetch(`https://sochain.com/api/v3/charts/${C.sochain}/tx_count/hour?from=${t - 86400}&to=${t}`, { headers: soHeaders(env) });
       if (res.ok) {
         const pts = ((await res.json()) as { data: { points: { v: number }[] } }).data.points.slice(-24);
         if (pts.length >= 20) {

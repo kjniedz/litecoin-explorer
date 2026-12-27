@@ -17,6 +17,7 @@ import { labelsFor } from './labels';
 import { kvGet, kvSet } from './kv';
 import { accessHeaders } from './access';
 import { LITOSHI, slugify } from './format';
+import { tfetch } from './health';
 
 /** Smallest move stored, in whole coins. Dogecoin is higher because its keyless source is metered. */
 export const WHALE_MIN: Record<'ltc' | 'doge', number> = { ltc: 1_000, doge: 10_000_000 };
@@ -261,7 +262,7 @@ function blockbookSource(env: Env, base: string): BlockSource {
   const url = base.replace(/\/$/, '');
   const headers = { 'user-agent': 'scryptscan/1.0', accept: 'application/json', ...accessHeaders(env) };
   const get = async <T>(path: string): Promise<T> => {
-    const res = await fetch(url + path, { headers, signal: AbortSignal.timeout(15_000) });
+    const res = await tfetch(url + path, { headers, signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw new Error(`blockbook ${res.status} for ${path}`);
     return (await res.json()) as T;
   };
@@ -331,7 +332,7 @@ const bcTime = (s: string) => Math.floor(Date.parse(s.replace(' ', 'T') + 'Z') /
 
 async function bcGet<T>(env: Env, path: string): Promise<{ data: T; context: { state?: number } }> {
   const key = env.BLOCKCHAIR_KEY ? `${path.includes('?') ? '&' : '?'}key=${env.BLOCKCHAIR_KEY}` : '';
-  const res = await fetch(BC + path + key, { headers: { 'user-agent': 'scryptscan/1.0', accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
+  const res = await tfetch(BC + path + key, { headers: { 'user-agent': 'scryptscan/1.0', accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`blockchair ${res.status}`);
   return (await res.json()) as { data: T; context: { state?: number } };
 }

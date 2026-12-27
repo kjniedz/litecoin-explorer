@@ -3,6 +3,7 @@
 // cachedFetch so repeat views do not hammer the upstream.
 import { C } from './coin';
 import { blockbookApi } from './blockbook';
+import { tfetch } from './health';
 
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 const BASE = 'https://litecoinspace.org/api';
@@ -101,7 +102,7 @@ export async function cachedFetch(url: string, o: FetchOpts): Promise<string> {
   const key = new Request('https://cache.internal/' + encodeURIComponent(url));
   const hit = await cache.match(key);
   if (hit) return hit.text();
-  const res = await fetch(url, {
+  const res = await tfetch(url, {
     headers: { accept: o.text ? 'text/plain' : 'application/json', 'user-agent': 'scryptscan/1.0', ...o.headers },
     signal: AbortSignal.timeout(o.timeout ?? 10_000),
   });
