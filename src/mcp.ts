@@ -24,7 +24,7 @@ Rules for using these numbers:
 - category "cluster" labels are wallet-cluster ids, not owner names.
 - null means unknown, not zero.
 - MWEB (Litecoin only) is private: MWEB balances are not addresses. mweb_flows shows public addresses that pegged coins into or out of MWEB, nothing about what happened inside.
-- Mining, fee and MWEB data exist for Litecoin only for now.
+- Fee estimates and whale alerts exist for Litecoin and Dogecoin. Detailed mining data (pools by range, difficulty adjustment) and MWEB are Litecoin only.
 Start with search when you have an address, txid, block or a name and do not know the chain.`;
 
 type Result = { content: { type: 'text'; text: string }[]; isError?: boolean };
@@ -115,7 +115,7 @@ export function buildServer(ctx: McpContext): McpServer {
       COIN_IDS.map(async (id) => {
         const r = await get(id, '/stats');
         const s = r.data ?? {};
-        const supply = s.supply ? s.supply / COIN : null;
+        const supply = s.supply_coins ?? (s.supply ? Number(s.supply) / COIN : null);
         return {
           chain: id,
           name: COINS[id].name,
@@ -125,8 +125,8 @@ export function buildServer(ctx: McpContext): McpServer {
           supply,
           max_supply: COINS[id].maxSupply,
           tx_24h: s.tx_24h ?? null,
-          top100_share_pct: supply && s.distribution?.top100 ? Math.round((s.distribution.top100 / COIN / supply) * 10000) / 100 : null,
-          features: ['rich_list', 'labels', 'explorer', ...(id === 'ltc' ? ['mweb', 'mining', 'fees'] : [])],
+          top100_share_pct: supply && s.distribution?.top100_coins ? Math.round((s.distribution.top100_coins / supply) * 10000) / 100 : null,
+          features: ['rich_list', 'labels', 'explorer', 'fees', 'whale_alerts', ...(id === 'ltc' ? ['mweb', 'mining'] : [])],
           url: absUrl(`/${id}`, site),
           as_of: s.updated_at ?? null,
         };
@@ -169,22 +169,24 @@ export function buildServer(ctx: McpContext): McpServer {
     const r = await get(chain, '/stats');
     if (r.err) return fail(r.err);
     const s = r.data;
-    const sup = s.supply || 0;
+    // Coin-denominated fields: Dogecoin's base-unit fields are strings (they exceed 2^53).
+    const sup = s.supply_coins || 0;
+    const dist = s.distribution ?? {};
     const share = (v?: number) => (sup && v ? Math.round((v / sup) * 10000) / 100 : null);
     return ok({
       chain,
       price_usd: s.price_usd ?? null,
       height: s.height ?? null,
-      supply: sup ? sup / COIN : null,
+      supply: sup || null,
       hashrate_hs: s.hashrate ?? null,
       difficulty: s.difficulty ?? null,
       tx_24h: s.tx_24h ?? null,
       tx_24h_estimated: !!s.tx_estimated,
-      volume_24h: s.volume_24h ? s.volume_24h / COIN : null,
+      volume_24h: s.volume_24h_coins || null,
       volume_24h_estimated: !!s.estimated,
       mempool_txs: s.mempool_count ?? null,
       mempool_vsize: s.mempool_vsize ?? null,
-      concentration_pct: s.distribution ? { top10: share(s.distribution.top10), top100: share(s.distribution.top100), top1000: share(s.distribution.top1000), top10000: share(s.distribution.top10000) } : null,
+      concentration_pct: s.distribution ? { top10: share(dist.top10_coins), top100: share(dist.top100_coins), top1000: share(dist.top1000_coins), top10000: share(dist.top10000_coins) } : null,
       as_of: s.updated_at ?? null,
       url: absUrl(`/${chain}`, site),
     });
@@ -290,11 +292,45 @@ export function buildServer(ctx: McpContext): McpServer {
 
   // ---- Litecoin network ----------------------------------------------------------------------------
 
-  tool('fees', 'Fees and mempool', 'Recommended fee rates (fastest, 30 min, 1 hour, economy), projected next blocks and mempool size. Litecoin only for now.', { chain: chainArg.default('ltc') }, async ({ chain }) => {
+  tool('fees', 'Fees and mempool', 'Current fee rates for Litecoin or Dogecoin and what a typical payment costs. Litecoin: recommended rates (fastest, 30 min, 1 hour, economy), projected next blocks and mempool size. Dogecoin: rates recent blocks actually paid (10th, 25th, 50th and 75th percentile medians), a typical 226-byte payment in DOGE and USD, and the mempool.', { chain: chainArg.default('ltc') }, async ({ chain }) => {
     const r = await get(chain, '/fees');
-    if (r.err) return fail(chain === 'ltc' ? r.err : `Fee estimates are not available for ${COINS[chain].name} yet.`);
-    return ok({ chain, unit: r.data.unit, recommended: r.data.recommended, mempool: r.data.mempool, projected_blocks: (r.data.projected_blocks ?? []).slice(0, 4).map((b: any) => ({ txs: b.nTx, vsize: b.blockVSize, median_fee: b.medianFee, fee_range: b.feeRange && [b.feeRange[0], b.feeRange[b.feeRange.length - 1]] })), as_of: now() });
+    if (r.err) return fail(r.err);
+    const d = r.data;
+    if (chain === 'doge')
+      return ok({ chain, unit: d.unit, method: d.method, recommended: { high: d.recommended.fastestFee, standard: d.recommended.halfHourFee, economy: d.recommended.hourFee, low: d.recommended.economyFee }, typical_tx: d.typical_tx, mempool: d.mempool, recent_blocks: (d.blocks ?? []).slice(0, 6), url: absUrl(`/doge/fees`, site), as_of: now() });
+    return ok({ chain, unit: d.unit, recommended: d.recommended, mempool: d.mempool, projected_blocks: (d.projected_blocks ?? []).slice(0, 4).map((b: any) => ({ txs: b.nTx, vsize: b.blockVSize, median_fee: b.medianFee, fee_range: b.feeRange && [b.feeRange[0], b.feeRange[b.feeRange.length - 1]] })), url: absUrl(`/ltc/fees`, site), as_of: now() });
   });
+
+  tool(
+    'whale_alerts',
+    'Whale alerts',
+    'Recent large transfers on Litecoin (1,000+ LTC) or Dogecoin (10,000,000+ DOGE), newest first, with both sides resolved to labelled entities and a type: inflow (to an exchange), outflow (from an exchange), internal (between exchanges), whale (between large holders) or unknown. Filter by type, minimum amount or entity slug.',
+    {
+      chain: chainArg,
+      type: z.enum(['inflow', 'outflow', 'internal', 'whale', 'unknown']).optional().describe('Transfer type filter'),
+      min: z.number().positive().optional().describe('Minimum amount in whole coins (above the chain threshold)'),
+      entity: z.string().min(1).max(60).optional().describe('Entity slug, e.g. binance'),
+      limit: z.number().int().min(1).max(100).default(20),
+    },
+    async ({ chain, type, min, entity, limit }) => {
+      const q = new URLSearchParams({ limit: String(limit) });
+      if (type) q.set('type', type);
+      if (min) q.set('min', String(min));
+      if (entity) q.set('entity', entity.toLowerCase());
+      const r = await get(chain, `/whales?${q}`);
+      if (r.err) return fail(r.err);
+      const d = r.data;
+      return ok({
+        chain,
+        threshold: d.threshold,
+        coverage: d.coverage,
+        transfers: d.data.map((x: any) => ({ txid: x.txid, time: x.time, height: x.height, type: x.type, amount: x.amount, usd: x.usd, from: x.from, to: x.to, title: x.title })),
+        note: d.data.length ? undefined : 'No transfers match these filters in the stored window (90 days).',
+        url: absUrl(`/${chain}/whales`, site),
+        as_of: now(),
+      });
+    },
+  );
 
   tool(
     'mining',
