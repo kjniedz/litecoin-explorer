@@ -22,6 +22,7 @@ import { checkInvoice, claimInvoice, createInvoice, gate, getInvoice, keyFrom, L
 import { AboutPage, DevelopersPage, FAQ, InvoicePage, PricingPage } from './views/site';
 import { CHAIN_SITE_IDS, origin, originFrom, SITES, siteForHost, siteOfPath, type Site, type SiteId } from './lib/sites';
 import { chainSiteFetch } from './views/soon';
+import './views/litvm';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;

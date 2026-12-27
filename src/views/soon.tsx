@@ -155,8 +155,7 @@ export async function chainSiteFetch(site: Site, req: Request, ctx: ExecutionCon
     if (r) return r;
   }
   if (p === '/' && req.method === 'GET') {
-    return renderSite(site, deps, '/', `${site.name}: ${site.chain} explorer`, <SoonPage site={site} />, {
-      title: `${site.name}: ${site.chain} explorer`,
+    return renderSite(site, deps, '/', `${site.chain} explorer`, <SoonPage site={site} />, {
       description: site.tagline,
       jsonld: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: site.name, url: origin(site.id) + '/' }],
     });
