@@ -6,6 +6,7 @@ import { C } from './coin';
 import { indexMweb } from './mwebflow';
 import { warmCharts } from './space';
 import { accessHeaders } from './access';
+import { pruneWhales, relabelWhales, scanWhales, whaleScanDue } from './whales';
 
 const UA = { 'user-agent': 'scryptscan/1.0', accept: 'application/json' };
 const now = () => Math.floor(Date.now() / 1000);
@@ -466,8 +467,11 @@ export async function runScheduled(env: Env, cron: string): Promise<void> {
     console.log('deep', await refreshDeep(env).catch((e) => String(e)));
     if (C.id === 'ltc') console.log('mweb', await indexMweb(env).catch((e) => String(e)));
     if (C.id === 'ltc') console.log('charts', await warmCharts(2).catch((e) => String(e)));
+    if (whaleScanDue(env)) console.log('whales', await scanWhales(env).catch((e) => String(e)));
   }
+  if (cron === '7 * * * *') console.log('whales relabel', await relabelWhales(env).catch((e) => String(e)));
   if (cron === '7 * * * *' && new Date().getUTCHours() === 3) {
     await env.DB.prepare('DELETE FROM rich_daily WHERE day < ?').bind(day(now() - 400 * 86400)).run();
+    await pruneWhales(env).catch((e) => console.error('whale prune failed', String(e)));
   }
 }

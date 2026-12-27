@@ -8,6 +8,7 @@ import { addressType } from '../lib/address';
 import { isHogAddr, peginKernel } from '../lib/mweb';
 import { MwebFlowsCard } from './mweb';
 import { LIMITS } from '../lib/billing';
+import { WHALE_MIN } from '../lib/whales';
 import { DifficultyCard, FeeTiers } from './network';
 import { ago, bytes, compactLtc, date, hashrate, LITOSHI, num, pct, shortHash, usd } from '../lib/format';
 import { Addr, Amount, AutoTag, Card, Copy, Delta, LabelChip, LineChart, Pager, Stat, Time, TxFlow, TxLink, Usd } from './ui';
@@ -169,6 +170,7 @@ export function HomePage(props: {
   meta: { source: string; at: number } | null;
   mweb?: number | null;
   network?: { fees: any; diff: any; price: number } | null;
+  whales?: Child;
 }) {
   const s = props.stats;
   const supply = s?.supply || 1;
@@ -198,6 +200,7 @@ export function HomePage(props: {
       >
         {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={s} compact mweb={props.mweb} /> : <p class="muted">The rich list is loading for the first time. Check back in a minute.</p>}
       </Card>
+      {props.whales ?? null}
       {net ? (
         <div class="grid-2">
           {net.fees ? (
@@ -1221,6 +1224,9 @@ export function ApiPage(props: { base: string }) {
     ['/api/v1/entity/{slug}', 'All addresses for one entity.'],
     ['/api/v1/tx/{txid}', 'Transaction with labels attached to every input and output.'],
     ['/api/v1/stats', 'Network stats and rich list distribution.'],
+    ['/api/v1/whales?type=inflow&limit=50', `Whale alert: confirmed transfers of ${WHALE_MIN[C.id].toLocaleString('en-US')}+ ${C.ticker}, newest first, with labelled sender and receiver and a type (inflow, outflow, internal, whale, unknown). Filter by type, min (whole ${C.ticker}) and entity; page with before={unix} or offset.`],
+    ['/api/v1/flows?range=7d', 'Exchange inflow, outflow and net flow per hour (24h) or day (7d, 30d), and per exchange.'],
+    ['/whales.xml', 'RSS feed of whale transfers. Takes the same type, min and entity filters.'],
     ...(C.id === 'ltc'
       ? ([
           ['/api/v1/mweb', 'Coins held in MWEB and the last 24h of peg-ins, peg-outs, kernels and fees.'],

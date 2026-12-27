@@ -21,6 +21,9 @@ import { Layout, type PageMeta } from './views/layout';
 import { LIMITS } from './lib/billing';
 import { SITES, type SiteId } from './lib/sites';
 import { SiteAbout } from './views/soon';
+import { whaleRoutes } from './whales-routes';
+import { listWhales, relabelWhales, scanWhales } from './lib/whales';
+import { WhaleMovesCard } from './views/whales';
 import {
   AddressPage,
   AdminPage,
@@ -154,7 +157,7 @@ function ioAddresses(txs: Tx[]): string[] {
 
 app.get('/', async (c) => {
   await ensureRichList(c);
-  const [stats, rows, blocks, dist, recent, meta, mw] = await Promise.all([
+  const [stats, rows, blocks, dist, recent, meta, mw, whales] = await Promise.all([
     getStats(c.env, c.executionCtx),
     richRows(c.env, '', [], 25),
     chain.blocks(undefined, c.executionCtx).catch(() => []),
@@ -164,15 +167,16 @@ app.get('/', async (c) => {
       .all<Label>(),
     richMeta(c.env),
     mwebBalance(c),
+    listWhales(c.env.DB, { limit: 6 }).catch(() => []),
   ]);
   const [fees, diff, price] = COIN.id === 'ltc'
     ? await Promise.all([chain.fees(c.executionCtx).catch(() => null), space.diffAdj(c.executionCtx).catch(() => null), chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0)])
     : [null, null, 0];
-  const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
+  const labels = await labelsFor(c.env.DB, [...rows.map((r) => r.address), ...whales.flatMap((w) => [w.from_addr ?? '', w.to_addr ?? ''])]);
   return page(
     c,
     `${COIN.name} Explorer and Rich List`,
-    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees, diff, price } : null} />,
+    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees, diff, price } : null} whales={<WhaleMovesCard rows={whales} labels={labels} price={stats?.price_usd ?? 0} />} />,
     { description: `${COIN.name} (${COIN.ticker}) block explorer and rich list: the top 10,000 ${COIN.ticker} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''}, live blocks and a free API.`, crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`]] },
   );
 });
@@ -831,6 +835,8 @@ app.post('/admin/run/:job', async (c) => {
   if (job === 'deep') return c.json(await refreshDeep(c.env, Number(c.req.query('n')) || 6));
   if (job === 'mweb' && COIN.id === 'ltc') return c.json(await indexMweb(c.env, Number(c.req.query('n')) || 50));
   if (job === 'charts' && COIN.id === 'ltc') return c.json(await warmCharts(Number(c.req.query('n')) || 3));
+  if (job === 'whales') return c.json(await scanWhales(c.env));
+  if (job === 'whales-relabel') return c.json(await relabelWhales(c.env));
   return c.json({ error: 'unknown job' }, 404);
 });
 
@@ -1057,6 +1063,8 @@ api.get('/mining', async (c) => {
   });
 });
 
+whaleRoutes(app, api, page);
+
 app.route('/api/v1', api);
 
 app.get('/about', (c) => {
@@ -1068,7 +1076,7 @@ app.get('/about', (c) => {
   </SiteAbout>, { description: `About ${site.name}: ${site.tagline}`, crumbs: [['Home', '/'], ['About', '/about']] });
 });
 
-app.get('/api', (c) => page(c, 'API', <ApiPage base={c.env.SITE_URL} />, { description: `Free JSON API for the ${COIN.name} rich list and address label registry.` }));
+app.get('/api', (c) => page(c, 'API', <ApiPage base={c.env.SITE_URL} />, { description: `Free JSON API for the ${COIN.name} rich list, whale alerts, exchange flows and address label registry.` }));
 
 app.get('/robots.txt', (c) => c.text(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /search\nSitemap: ${c.env.SITE_URL}/sitemap.xml\n`));
 
@@ -1076,7 +1084,7 @@ app.get('/sitemap.xml', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT address FROM rich_list ORDER BY rank LIMIT 1000').all<{ address: string }>();
   const { results: ents } = await c.env.DB.prepare(`SELECT DISTINCT entity FROM labels WHERE entity IS NOT NULL AND status != 'hidden' AND category != 'cluster' LIMIT 1000`).all<{ entity: string }>();
   const base = c.env.SITE_URL;
-  const urls = ['/', '/rich-list', '/labels', '/blocks', '/api', ...(COIN.id === 'ltc' ? ['/mweb', '/mweb/blocks', '/mining', '/mining/pools', '/mempool', ...GRAPHS.map((g) => `/graphs?chart=${g.id}`)] : []), ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
+  const urls = ['/', '/rich-list', '/whales', '/flows', '/labels', '/blocks', '/api', ...(COIN.id === 'ltc' ? ['/mweb', '/mweb/blocks', '/mining', '/mining/pools', '/mempool', ...GRAPHS.map((g) => `/graphs?chart=${g.id}`)] : []), ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
   return c.body(
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${base}${u}</loc></url>`).join('')}</urlset>`,
     200,
