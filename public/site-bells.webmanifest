@@ -1,0 +1,29 @@
+{
+  "name": "BellscoinScan",
+  "short_name": "BellscoinScan",
+  "description": "Bellscoin block explorer, addresses, inscriptions and merge-mining data.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1426",
+  "theme_color": "#0b1426",
+  "icons": [
+    {
+      "src": "/icon-bells-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-bells-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-bells-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
