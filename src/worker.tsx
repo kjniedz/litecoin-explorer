@@ -44,7 +44,8 @@ export interface RootEnv extends Omit<Env, 'DB'> {
   REDIRECT_COIN?: string;
   /** Public contact address for /contact, /privacy and security.txt. Unset = GitHub only. */
   CONTACT_EMAIL?: string;
-  /** Cloudflare Web Analytics site token; the beacon renders only when set (src/lib/security.ts). */
+  /** Cloudflare Web Analytics site token; the beacon renders only when set (src/lib/security.ts).
+   *  CF_BEACON_TOKEN_<SITE> overrides it for one site. */
   CF_BEACON_TOKEN?: string;
   // GSC_VERIFY_<SITE> and BING_VERIFY_<SITE> (HUB, LTC, DOGE, BELLS, PEP, DINGO, LITVM) are read by name.
 }
@@ -363,7 +364,7 @@ function wellKnown(p: string, host: string, env: RootEnv): Response | null {
 async function trustFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: string): Promise<Response | null> {
   const crumbs = (name: string): [string, string][] => [['Home', '/'], [name, p]];
   if (p === '/terms') return hubPage(env, p, 'Terms of use', <TermsPage />, { description: 'Terms of use for the ScryptScan explorers, JSON API, API Pro and MCP server: acceptable use, no warranty, not financial advice.', crumbs: crumbs('Terms') });
-  if (p === '/privacy') return hubPage(env, p, 'Privacy policy', <PrivacyPage analytics={!!env.CF_BEACON_TOKEN} email={env.CONTACT_EMAIL} />, { description: 'What the ScryptScan explorers collect (no cookies, no trackers), how long it is kept and how to reach us.', crumbs: crumbs('Privacy') });
+  if (p === '/privacy') return hubPage(env, p, 'Privacy policy', <PrivacyPage analytics={Object.keys(env).some((k) => k.startsWith('CF_BEACON_TOKEN'))} email={env.CONTACT_EMAIL} />, { description: 'What the ScryptScan explorers collect (no cookies, no trackers), how long it is kept and how to reach us.', crumbs: crumbs('Privacy') });
   if (p === '/contact') return hubPage(env, p, 'Contact', <ContactPage email={env.CONTACT_EMAIL} />, { description: 'Contact ScryptScan: bug reports, label corrections, API Pro payments, press and security reports.', crumbs: crumbs('Contact') });
   if (p === '/brand') return hubPage(env, p, 'Brand kit', <BrandPage />, { description: 'ScryptScan brand kit: logo downloads, colors, naming rules and the not-affiliated statement for every explorer in the family.', crumbs: crumbs('Brand') });
   if (p === '/press' || p === '/media') return permanent('/brand', req);

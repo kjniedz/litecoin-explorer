@@ -5,7 +5,8 @@
 //   Head tags          Google Search Console and Bing Webmaster verification metas from
 //                      GSC_VERIFY_<SITE> / BING_VERIFY_<SITE> (SITE = HUB, LTC, DOGE, BELLS, PEP,
 //                      DINGO, LITVM), rendered only when set.
-//   Analytics          Cloudflare Web Analytics beacon when CF_BEACON_TOKEN is set (no cookies).
+//   Analytics          Cloudflare Web Analytics beacon when CF_BEACON_TOKEN (or a per-site
+//                      CF_BEACON_TOKEN_<SITE>) is set. No cookies.
 //
 // Static files in public/ are served by the assets layer before the Worker runs; public/_headers gives
 // them the same non-CSP headers.
@@ -87,16 +88,16 @@ export function verifyTags(env: TagEnv, id: SiteId): string {
   return (gsc ? `<meta name="google-site-verification" content="${attr(gsc)}">` : '') + (bing ? `<meta name="msvalidate.01" content="${attr(bing)}">` : '');
 }
 
-/** Cloudflare Web Analytics beacon (one token covers every site when the token has no host rules). */
-export function beaconTag(env: TagEnv, n: string): string {
-  const t = token(env.CF_BEACON_TOKEN);
+/** Cloudflare Web Analytics beacon: CF_BEACON_TOKEN_<SITE> when set, else the shared CF_BEACON_TOKEN. */
+export function beaconTag(env: TagEnv, id: SiteId, n: string): string {
+  const t = token(env[`CF_BEACON_TOKEN_${id.toUpperCase()}`]) ?? token(env.CF_BEACON_TOKEN);
   return t ? `<script defer src="${BEACON_SRC}" data-cf-beacon='${attr(JSON.stringify({ token: t }))}' nonce="${n}"></script>` : '';
 }
 
 /** HTMLRewriter handlers: nonce on every script, verification metas in head, beacon before </body>. */
 export function headHandlers(env: TagEnv, id: SiteId, n: string) {
   const head = verifyTags(env, id);
-  const beacon = beaconTag(env, n);
+  const beacon = beaconTag(env, id, n);
   return {
     script: { element: (el: Element) => void el.setAttribute('nonce', n) },
     head: { element: (el: Element) => void (head ? el.append(head, { html: true }) : null) },
