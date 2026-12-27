@@ -24,6 +24,7 @@ import { CHAIN_SITE_IDS, origin, originFrom, SITES, siteForHost, siteOfPath, typ
 import { chainSiteFetch } from './views/soon';
 import './views/litvm';
 import './esplora';
+import { miningRoute, MINING_PATHS } from './views/mining-hub';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
@@ -248,13 +249,14 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
     return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} />, { jsonld: ORG_LD(env), title: 'Litecoin and Dogecoin Rich List, Labels and Explorer' });
   }
   if (p === '/search') return hubSearch(env, (url.searchParams.get('q') ?? '').trim(), ctx);
+  if (MINING_PATHS.includes(p)) return miningRoute(p, url, { db: env.DB_LTC, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
   const site = await siteFetch(req, env, ctx, p);
   if (site) return site;
   if (p === '/robots.txt') {
     return new Response(`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /pay/\nDisallow: /pricing/checkout\nDisallow: /admin/\nDisallow: /api/key\nSitemap: ${root(env)}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
   }
   if (p === '/sitemap-site.xml') {
-    const urls = ['/', '/about', '/developers', '/pricing', '/mcp'].map((u) => `<url><loc>${root(env)}${u}</loc></url>`).join('');
+    const urls = ['/', '/about', '/developers', '/pricing', '/mcp', ...MINING_PATHS].map((u) => `<url><loc>${root(env)}${u}</loc></url>`).join('');
     return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
   }
   if (p === '/sitemap.xml') {

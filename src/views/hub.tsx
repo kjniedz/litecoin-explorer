@@ -4,6 +4,7 @@ import type { Coin } from '../lib/coin';
 import type { NetStats, RichRow } from '../lib/types';
 import { compactLtc, num, pct, usd } from '../lib/format';
 import { Card } from './ui';
+import { MiningPromo } from './mining-hub';
 
 export interface HubCoin {
   coin: Coin;
@@ -33,6 +34,7 @@ export function HubPage(props: { coins: HubCoin[]; site: string }) {
           <HubCard h={h} />
         ))}
       </div>
+      <MiningPromo />
       <section class="features">
         <div>
           <h2>Rich lists with owners</h2>
