@@ -489,3 +489,5 @@ details.faq p { margin: 8px 0 2px; color: var(--muted); }
 .features > div { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
 .features h2 { margin-bottom: 6px; }
 .features p { margin: 0 0 10px; line-height: 1.55; font-size: .92rem; }
+.chain-switch summary { border: 1px solid var(--line); font-weight: 650; font-size: .82rem; letter-spacing: .02em; }
+.chain-switch .more-menu { right: 0; left: auto; min-width: 210px; }

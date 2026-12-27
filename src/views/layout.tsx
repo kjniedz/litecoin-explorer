@@ -25,7 +25,7 @@ export interface PageMeta {
   sources?: string; // data source credit in the footer on non-coin sites
 }
 
-const ASSET_V = '19';
+const ASSET_V = '20';
 const BRAND = 'ScryptScan';
 
 export function Logo(props: { size?: number }) {
@@ -100,6 +100,26 @@ function Head(props: { meta: PageMeta; fullTitle: string; desc: string; coin: st
       <script src={`/app.js?v=${ASSET_V}`} defer></script>
       {ld.length ? raw(`<script type="application/ld+json">${JSON.stringify(ld.length === 1 ? ld[0] : ld).replace(/</g, '\\u003c')}</script>`) : null}
     </head>
+  );
+}
+
+/** Chain picker: the current chain's ticker, opening a menu of every family site. */
+function ChainSwitch(props: { coins: { id: string; name: string; url: string; on: boolean }[] }) {
+  const on = props.coins.find((k) => k.on);
+  return (
+    <details class="more chain-switch">
+      <summary title="Switch chain">{on ? SITES[on.id as SiteId]?.ticker || on.id.toUpperCase() : 'Chains'}</summary>
+      <div class="more-menu">
+        {props.coins.map((k) => (
+          <a href={k.url} class={k.on ? 'on' : ''} data-coin-link={k.id}>
+            {SITES[k.id as SiteId]?.name ?? k.name}
+          </a>
+        ))}
+        <a href="/" data-root>
+          {BRAND}: all chains
+        </a>
+      </div>
+    </details>
   );
 }
 
@@ -284,18 +304,7 @@ export function Layout(props: { meta: PageMeta; children: Child }) {
               </details>
             </nav>
             <div class="top-tools">
-              {meta.coins ? (
-                <span class="coin-switch" aria-label="Switch chain">
-                  <a href="/" data-root title={`${BRAND}: all chains`}>
-                    ALL
-                  </a>
-                  {meta.coins.map((k) => (
-                    <a href={k.url} class={k.on ? 'on' : ''} data-coin-link={k.id} title={`${k.name} explorer`}>
-                      {k.id.toUpperCase()}
-                    </a>
-                  ))}
-                </span>
-              ) : null}
+              {meta.coins ? <ChainSwitch coins={meta.coins} /> : null}
               <ThemeButton />
             </div>
           </div>
@@ -385,18 +394,7 @@ function SiteLayout(props: { meta: PageMeta; desc: string; children: Child }) {
               ))}
             </nav>
             <div class="top-tools">
-              {meta.coins ? (
-                <span class="coin-switch" aria-label="Switch chain">
-                  <a href="/" data-root title={`${BRAND}: all chains`}>
-                    ALL
-                  </a>
-                  {meta.coins.map((k) => (
-                    <a href={k.url} class={k.on ? 'on' : ''} data-coin-link={k.id} title={`${k.name} explorer`}>
-                      {k.id.toUpperCase()}
-                    </a>
-                  ))}
-                </span>
-              ) : null}
+              {meta.coins ? <ChainSwitch coins={meta.coins} /> : null}
               <ThemeButton />
             </div>
           </div>
