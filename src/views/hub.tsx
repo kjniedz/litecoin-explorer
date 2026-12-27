@@ -141,7 +141,7 @@ function HubCard(props: { h: HubCoin }) {
 }
 
 export interface HubHit {
-  coin: Coin;
+  coin: Pick<Coin, 'name' | 'ticker'> & { id: string };
   base: string;
   kind: 'tx' | 'block' | 'labels';
   href: string;

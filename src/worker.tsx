@@ -23,7 +23,7 @@ import { AboutPage, DevelopersPage, FAQ, InvoicePage, PricingPage } from './view
 import { CHAIN_SITE_IDS, origin, originFrom, SITES, siteForHost, siteOfPath, type Site, type SiteId } from './lib/sites';
 import { chainSiteFetch } from './views/soon';
 import './views/litvm';
-import './esplora';
+import { esploraSearchHits } from './esplora';
 import { miningRoute, MINING_PATHS } from './views/mining-hub';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
@@ -210,7 +210,11 @@ async function hubSearch(env: RootEnv, q: string, ctx: ExecutionContext): Promis
       }),
     );
   }
-  hits.sort((a, b) => COIN_IDS.indexOf(a.coin.id) - COIN_IDS.indexOf(b.coin.id));
+  // Bellscoin, Pepecoin and Dingocoin (their own explorers answer for addresses, txids, blocks, inscriptions).
+  const extra = await esploraSearchHits(q, ctx).catch(() => []);
+  for (const h of extra) hits.push({ coin: { id: h.site, name: SITES[h.site].chain, ticker: SITES[h.site].ticker }, base: `/${h.site}`, kind: h.kind === 'address' || h.kind === 'inscription' ? 'labels' : h.kind, href: h.href, text: h.text });
+  const order = [...COIN_IDS, ...CHAIN_SITE_IDS] as string[];
+  hits.sort((a, b) => order.indexOf(a.coin.id) - order.indexOf(b.coin.id));
   if (hits.length === 1) return back(hits[0].href);
   const coins = COIN_IDS.map((id) => ({ coin: COINS[id], base: `/${id}` }));
   return hubPage(env, '/search', `Search: ${q}`, <HubSearchPage q={q} hits={hits} coins={coins} />, { q, noindex: true }, hits.length ? 200 : 404);
