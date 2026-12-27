@@ -2,6 +2,7 @@
 // mapped into the same Esplora shapes so every page renders both. Everything goes through
 // cachedFetch so repeat views do not hammer the upstream.
 import { C } from './coin';
+import { blockbookApi } from './blockbook';
 
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 const BASE = 'https://litecoinspace.org/api';
@@ -547,10 +548,36 @@ function withFallback(a: ChainApi, b: ChainApi): ChainApi {
 const dogeSoFirst = withFallback(sochain, blockchair);
 const dogeBcFirst = withFallback(blockchair, sochain);
 
-/** Active chain API for this deployment. */
+// ---------- our own nodes (Blockbook) ----------
+
+let own: Record<string, ChainApi> = {};
+let ownKey = '';
+/** Configure our Blockbook instances: { ltc: url, doge: url }. Unset coins keep third-party sources. */
+export function setBlockbooks(urls: Record<string, string | undefined>, headers: Record<string, string>) {
+  const key = JSON.stringify([urls, Object.keys(headers)]);
+  if (key === ownKey) return;
+  ownKey = key;
+  own = {};
+  for (const [id, url] of Object.entries(urls)) {
+    if (!url) continue;
+    const bb = blockbookApi({ base: url, headers, blockSeconds: id === 'doge' ? 60 : 150, pageSize: id === 'ltc' ? 25 : 10 });
+    if (id === 'ltc') {
+      // Addresses, txs and tips from our node; blocks, mempool, fees, prices and hashrate stay on
+      // litecoinspace (pool tags, fee stats and projected blocks have no Blockbook equivalent yet).
+      const pri = withFallback(bb, esplora);
+      own.ltc = { ...esplora, blockPageSize: esplora.blockPageSize, tipHeight: pri.tipHeight, address: pri.address, addressTxs: pri.addressTxs, tx: pri.tx };
+    } else if (id === 'doge') {
+      own.doge = withFallback(bb, soKey ? dogeSoFirst : dogeBcFirst);
+    } else {
+      own[id] = bb;
+    }
+  }
+}
+
+/** Active chain API for the current coin: our node first when configured, then third parties. */
 export const chain: ChainApi = new Proxy({} as ChainApi, {
   // With a SoChain key, SoChain first (its quota is then ours alone); otherwise Blockchair first.
-  get: (_t, k) => ((C.id === 'doge' ? (soKey ? dogeSoFirst : dogeBcFirst) : esplora) as any)[k],
+  get: (_t, k) => ((own[C.id] ?? (C.id === 'doge' ? (soKey ? dogeSoFirst : dogeBcFirst) : esplora)) as any)[k],
 });
 
 /** Net effect of a tx on one address, in litoshis. */

@@ -6,6 +6,12 @@ export interface Env {
   ADMIN_TOKEN?: string;
   BLOCKCHAIR_KEY?: string;
   SOCHAIN_KEY?: string;
+  BLOCKBOOK_LTC?: string; // our own Blockbook (via Cloudflare Tunnel); unset = third-party sources
+  BLOCKBOOK_DOGE?: string;
+  INDEXER_URL?: string; // our rich-list indexer (indexer/), same tunnel
+  INDEXER_TOKEN?: string;
+  CF_ACCESS_CLIENT_ID?: string; // Cloudflare Access service token for the tunnel hostnames
+  CF_ACCESS_CLIENT_SECRET?: string;
   CHAIN?: string; // ltc | doge
   SISTER_URL?: string; // the other coin's deployment
   SISTER_NAME?: string;

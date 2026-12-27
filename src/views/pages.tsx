@@ -408,8 +408,8 @@ export function AddressPage(props: {
       <div class="stats">
         <Stat label="Balance" value={<Amount lit={bal} />} sub={<Usd lit={bal} price={props.price} />} />
         {pend ? <Stat label="Unconfirmed" value={<Amount lit={pend} signed />} /> : null}
-        <Stat label="Total received" value={<Amount lit={st.chain_stats.funded_txo_sum} />} sub={`${num(st.chain_stats.funded_txo_count)} outputs`} />
-        <Stat label="Total sent" value={<Amount lit={st.chain_stats.spent_txo_sum} />} sub={`${num(st.chain_stats.spent_txo_count)} inputs`} />
+        <Stat label="Total received" value={<Amount lit={st.chain_stats.funded_txo_sum} />} sub={st.chain_stats.funded_txo_count ? `${num(st.chain_stats.funded_txo_count)} outputs` : undefined} />
+        <Stat label="Total sent" value={<Amount lit={st.chain_stats.spent_txo_sum} />} sub={st.chain_stats.spent_txo_count ? `${num(st.chain_stats.spent_txo_count)} inputs` : undefined} />
         <Stat label="Transactions" value={num(st.chain_stats.tx_count + st.mempool_stats.tx_count)} sub={props.info?.first_seen ? `since ${date(props.info.first_seen).slice(0, 10)}` : undefined} />
       </div>
 

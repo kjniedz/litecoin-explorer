@@ -4,7 +4,8 @@ import { cors } from 'hono/cors';
 import type { Child } from 'hono/jsx';
 import type { AppEnv, Env, Label, RichRow } from './lib/types';
 import { CATEGORIES } from './lib/types';
-import { chain, NotFound, setBlockchairKey, setSoChainKey, type Tx } from './lib/chain';
+import { chain, NotFound, setBlockbooks, setBlockchairKey, setSoChainKey, type Tx } from './lib/chain';
+import { accessHeaders } from './lib/access';
 import { C as COIN, setCoin } from './lib/coin';
 import { classify, isAddress, isTxid, normalizeAddress } from './lib/address';
 import { getStats, runScheduled, refreshRichList, refreshDeep, enrichAddresses, refreshStats } from './lib/jobs';
@@ -41,6 +42,7 @@ function useEnv(env: Env) {
   setCoin(env.CHAIN);
   setSoChainKey(env.SOCHAIN_KEY);
   setBlockchairKey(env.BLOCKCHAIR_KEY);
+  setBlockbooks({ ltc: env.BLOCKBOOK_LTC, doge: env.BLOCKBOOK_DOGE }, accessHeaders(env));
   setSpaceDb(env.DB);
 }
 app.use('*', async (c, next) => {
