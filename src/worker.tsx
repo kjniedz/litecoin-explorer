@@ -25,6 +25,7 @@ import { chainSiteFetch } from './views/soon';
 import './views/litvm';
 import { esploraSearchHits } from './esplora';
 import { miningRoute, MINING_PATHS } from './views/mining-hub';
+import { altsAdmin, altsScheduled, ALTS_CRON, HOURLY_CRON } from './alts';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
@@ -418,6 +419,8 @@ export default {
       url.protocol = 'https:';
       return Response.redirect(url.toString(), 301);
     }
+    // Bellscoin / Pepecoin / Dingocoin data jobs (src/alts), on any host, behind ADMIN_TOKEN.
+    if (url.pathname.startsWith('/admin/alts/')) return (await altsAdmin(req, env.DB_ALTS, env.ADMIN_TOKEN))!;
     if (!m) {
       // workers.dev and other hosts: /mcp keeps answering so MCP clients set up with the old URL work.
       if (url.pathname === '/mcp') return mcpFetch(req, env, ctx);
@@ -430,6 +433,9 @@ export default {
 
   async scheduled(event: ScheduledController, env: RootEnv, ctx: ExecutionContext) {
     if (env.REDIRECT_TO) return;
+    // Alts crawl has its own cron (and so its own subrequest budget); nothing else runs on it.
+    if (event.cron === ALTS_CRON) return ctx.waitUntil(altsScheduled(env.DB_ALTS, event.cron).catch((e) => console.error('alts crawl', String(e))));
+    if (event.cron === HOURLY_CRON) ctx.waitUntil(altsScheduled(env.DB_ALTS, event.cron).catch((e) => console.error('alts hourly', String(e))));
     if (event.cron === '*/5 * * * *') ctx.waitUntil(sweepInvoices(billing(env, ctx)).catch((e) => console.error('invoice sweep', String(e))));
     ctx.waitUntil(
       Promise.allSettled(COIN_IDS.map((id) => asCoin(env, id, (e) => coinScheduled(e, event.cron)))).then((r) =>
