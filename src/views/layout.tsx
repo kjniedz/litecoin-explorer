@@ -25,7 +25,7 @@ export interface PageMeta {
   sources?: string; // data source credit in the footer on non-coin sites
 }
 
-const ASSET_V = '20';
+const ASSET_V = '21';
 const BRAND = 'ScryptScan';
 
 export function Logo(props: { size?: number }) {

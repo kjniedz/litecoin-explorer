@@ -11,7 +11,9 @@ import { LIMITS } from '../lib/billing';
 import { WHALE_MIN } from '../lib/whales';
 import { DifficultyCard, FeeTiers } from './network';
 import { ago, bytes, compactLtc, date, hashrate, LITOSHI, num, pct, shortHash, usd } from '../lib/format';
-import { Addr, Amount, AutoTag, Card, Copy, Delta, LabelChip, LineChart, Pager, Stat, Time, TxFlow, TxLink, Usd } from './ui';
+import { Addr, AddressHeader, Amount, AutoTag, BlockRail, Card, Copy, Delta, LabelChip, LineChart, Pager, SearchHero, Stat, StatTile, Time, TxFlow, TxLink, Usd, type RailMined, type RailPending } from './ui';
+import type { MempoolBlock } from '../lib/space';
+import { change24h, seriesOf, type StatPoint } from '../lib/history';
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -27,21 +29,6 @@ export function autoTags(info: { tx_count: number | null; last_active: number | 
   }
   if (balance >= C.whale * LITOSHI) tags.push({ text: `Whale ${C.whaleText}`, title: `Holds at least ${C.whale.toLocaleString('en-US')} ${C.ticker}` });
   return tags;
-}
-
-function StatsStrip(props: { s: NetStats | null }) {
-  const s = props.s;
-  if (!s) return null;
-  return (
-    <div class="stats">
-      <Stat label={`${C.ticker} price`} value={s.price_usd ? usd(s.price_usd) : 'unknown'} sub={s.supply && s.price_usd ? `Mkt cap ${usd((s.supply / LITOSHI) * s.price_usd)}` : undefined} />
-      <Stat label="Block height" value={<a href={`/block/${s.height}`}>{num(s.height)}</a>} sub={`Difficulty ${compactNum(s.difficulty)}`} />
-      <Stat label="Hashrate" value={hashrate(s.hashrate)} sub={C.id === 'ltc' ? '3 day estimate' : 'network estimate'} />
-      <Stat label="Circulating" value={`${compactLtc(s.supply)} ${C.ticker}`} sub={C.maxSupply ? `of ${compactLtc(C.maxSupply * LITOSHI)} max (${pct((s.supply / (C.maxSupply * LITOSHI)) * 100, 1)})` : 'no supply cap'} />
-      <Stat label="Transactions 24h" value={(s.tx_estimated ? '~' : '') + num(s.tx_24h)} sub={s.volume_24h ? `${s.estimated ? '~' : ''}${compactLtc(s.volume_24h)} ${C.ticker} moved${s.estimated ? ' (est.)' : ''}` : undefined} />
-      <Stat label="Mempool" value={`${num(s.mempool_count)} txs`} sub={bytes(s.mempool_vsize) + ' vsize'} />
-    </div>
-  );
 }
 
 function compactNum(n: number) {
@@ -160,6 +147,39 @@ export function RichTable(props: { rows: RichRow[]; labels: Map<string, Label[]>
 
 // ---------- home ----------
 
+/** Mined blocks as rail cubes (shared by the home and blocks pages). */
+export function railMined(blocks: Block[], n = 8): RailMined[] {
+  const shown = blocks.slice(0, n);
+  const maxSize = Math.max(1, ...shown.map((b) => b.size || 0));
+  return shown.map((b) => {
+    const x: any = b.extras;
+    const median = x?.feeRange?.length ? x.medianFee || x.feeRange[3] || 0 : null;
+    return {
+      height: b.height,
+      href: `/block/${b.height}`,
+      txs: b.tx_count,
+      ts: b.timestamp,
+      // Litecoin blocks carry weight (4M WU max); otherwise compare with the largest block shown
+      fill: b.weight ? b.weight / 4_000_000 : (b.size || 0) / maxSize,
+      size: b.size,
+      medianFee: median,
+      pool: b.extras?.pool?.name && b.extras.pool.name !== 'Unknown' ? b.extras.pool.name : null,
+    };
+  });
+}
+
+export function railPending(blocks: MempoolBlock[]): RailPending[] {
+  return blocks.slice(0, 4).map((b, i) => ({
+    label: i === 0 ? 'Next block' : `In ${i + 1} blocks`,
+    txs: b.nTx,
+    fill: b.blockVSize / 1_000_000,
+    etaSec: (i + 1) * C.blockSeconds,
+    medianFee: b.medianFee || b.feeRange[3] || 0,
+    // the top of feeRange is often one outlier paying far more: skip the range when it would mislead
+    range: b.feeRange.length && b.feeRange[b.feeRange.length - 1] <= Math.max(10, (b.medianFee || 1) * 20) ? [b.feeRange[0], b.feeRange[b.feeRange.length - 1]] : null,
+  }));
+}
+
 export function HomePage(props: {
   stats: NetStats | null;
   rows: RichRow[];
@@ -171,36 +191,66 @@ export function HomePage(props: {
   mweb?: number | null;
   network?: { fees: any; diff: any; price: number } | null;
   whales?: Child;
+  hist?: StatPoint[];
+  top100?: number[];
+  pending?: MempoolBlock[];
 }) {
   const s = props.stats;
   const supply = s?.supply || 1;
   const net = props.network;
+  const h = props.hist ?? [];
+  const named = props.rows.map((r) => props.labels.get(r.address)?.find((l) => l.category !== 'cluster')).find((l) => l);
+  const examples: [string, string][] = [];
+  if (s?.height) examples.push([`Block ${num(s.height)}`, `/block/${s.height}`]);
+  if (props.rows[0]) examples.push([shortHash(props.rows[0].address, 6), `/address/${props.rows[0].address}`]);
+  if (named) examples.push([named.name, `/search?q=${encodeURIComponent(named.name.split(' ')[0])}`]);
+  const t100 = props.top100 ?? [];
+  const t100chg = t100.length > 1 && t100[t100.length - 2] ? ((t100[t100.length - 1] - t100[t100.length - 2]) / t100[t100.length - 2]) * 100 : null;
   return (
     <>
-      <section class="hero">
-        <h1>{C.name} rich list &amp; address registry</h1>
-        <p class="lead">
-          The {num(props.dist.n || 10000)} largest {C.name} addresses, who owns them, and where their coins move. Every label is open: anyone can add one, vote on it, or suggest a fix.
-        </p>
-      </section>
-      <StatsStrip s={s} />
-      <div class="stats">
-        <Stat label="Top 10 addresses hold" value={pct((props.dist.top10 / supply) * 100)} sub={`${compactLtc(props.dist.top10)} ${C.ticker}`} />
-        <Stat label="Top 100 hold" value={pct((props.dist.top100 / supply) * 100)} sub={`${compactLtc(props.dist.top100)} ${C.ticker}`} />
-        <Stat label="Top 1,000 hold" value={pct((props.dist.top1000 / supply) * 100)} sub={`${compactLtc(props.dist.top1000)} ${C.ticker}`} />
-        {props.dist.n > 1000 ? <Stat label={`Top ${num(props.dist.n)} hold`} value={pct((props.dist.top10000 / supply) * 100)} sub={`${compactLtc(props.dist.top10000)} ${C.ticker}`} /> : null}
-      </div>
-      <Card
-        title="Richest addresses"
-        right={
-          <>
-            {props.meta ? <span class="muted small">updated <Time ts={props.meta.at} /> · {props.meta.source}</span> : null} <a href="/rich-list">Full top {num(props.dist.n || 1000)} →</a>
-          </>
-        }
-      >
-        {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={s} compact mweb={props.mweb} /> : <p class="muted">The rich list is loading for the first time. Check back in a minute.</p>}
-      </Card>
-      {props.whales ?? null}
+      <SearchHero
+        title={<>{C.name} explorer</>}
+        lead={<>Blocks, transactions and the {num(props.dist.n || 10000)} richest {C.ticker} addresses, with open owner labels anyone can add, vote on or correct.</>}
+        placeholder={`Search ${C.name}: address, transaction, block or label`}
+        hint={`${C.name} mainnet. Addresses look like ${C.placeholder}`}
+        examples={examples}
+      />
+      {s ? (
+        <div class="tiles">
+          <StatTile
+            label={`${C.ticker} price`}
+            value={s.price_usd ? usd(s.price_usd) : 'unknown'}
+            change={change24h(h, 'p', s.price_usd)}
+            spark={seriesOf(h, 'p')}
+            sparkLabel={`${C.ticker} price, last 7 days`}
+            sub={s.supply && s.price_usd ? `Market cap ${usd((s.supply / LITOSHI) * s.price_usd)}` : undefined}
+          />
+          <StatTile label="Block height" value={<a href={`/block/${s.height}`}>{num(s.height)}</a>} sub={`Difficulty ${compactNum(s.difficulty)}`} />
+          <StatTile label="Hashrate" value={hashrate(s.hashrate)} change={change24h(h, 'h', s.hashrate)} spark={seriesOf(h, 'h')} sparkLabel="Hashrate, last 7 days" sub={C.id === 'ltc' ? '3 day estimate' : 'network estimate'} />
+          <StatTile
+            label="Transactions, 24h"
+            value={(s.tx_estimated ? '~' : '') + num(s.tx_24h)}
+            change={change24h(h, 'x', s.tx_24h)}
+            spark={seriesOf(h, 'x')}
+            sparkLabel="Daily transactions, last 7 days"
+            sub={s.volume_24h ? `${s.estimated ? '~' : ''}${compactLtc(s.volume_24h)} ${C.ticker} moved` : undefined}
+          />
+          <StatTile label="Mempool" value={`${num(s.mempool_count)} txs`} change={change24h(h, 'm', s.mempool_count)} invert spark={seriesOf(h, 'm')} sparkLabel="Mempool size, last 7 days" sub={bytes(s.mempool_vsize) + ' waiting'} href="/mempool" />
+          <StatTile label="Circulating" value={`${compactLtc(s.supply)} ${C.ticker}`} sub={C.maxSupply ? `${pct((s.supply / (C.maxSupply * LITOSHI)) * 100, 1)} of ${compactLtc(C.maxSupply * LITOSHI)} max` : 'no supply cap'} />
+        </div>
+      ) : null}
+      {props.blocks.length ? (
+        <BlockRail
+          title={`${C.name} blocks`}
+          pending={props.pending?.length ? railPending(props.pending) : undefined}
+          nextSince={props.pending?.length ? null : props.blocks[0]?.timestamp}
+          mined={railMined(props.blocks)}
+          feeUnit={`${C.small}/vB`}
+          blockSeconds={C.blockSeconds}
+          live
+          right={<a href="/blocks">All blocks →</a>}
+        />
+      ) : null}
       {net ? (
         <div class="grid-2">
           {net.fees ? (
@@ -213,9 +263,25 @@ export function HomePage(props: {
           {net.diff ? <DifficultyCard d={net.diff} compact /> : <div />}
         </div>
       ) : null}
+      {props.whales ?? null}
+      <Card
+        title="Richest addresses"
+        right={
+          <>
+            {props.meta ? <span class="muted small">updated <Time ts={props.meta.at} /> · {props.meta.source}</span> : null} <a href="/rich-list">Full top {num(props.dist.n || 1000)} →</a>
+          </>
+        }
+      >
+        {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={s} compact mweb={props.mweb} /> : <p class="muted">The rich list is loading for the first time. Check back in a minute.</p>}
+      </Card>
       <div class="grid-2">
-        <Card title="Latest blocks" right={<a href="/blocks">All blocks →</a>}>
-          <BlocksTable blocks={props.blocks.slice(0, 8)} compact />
+        <Card title="Concentration" right={<a href="/rich-list">Distribution →</a>}>
+          <div class="tiles tiles-2">
+            <StatTile label="Top 10 addresses" value={pct((props.dist.top10 / supply) * 100)} sub={`${compactLtc(props.dist.top10)} ${C.ticker}`} />
+            <StatTile label="Top 100" value={pct((props.dist.top100 / supply) * 100)} change={t100chg} spark={t100} sparkLabel="Top 100 holdings, last 7 days" sub={`${compactLtc(props.dist.top100)} ${C.ticker}`} />
+            <StatTile label="Top 1,000" value={pct((props.dist.top1000 / supply) * 100)} sub={`${compactLtc(props.dist.top1000)} ${C.ticker}`} />
+            {props.dist.n > 1000 ? <StatTile label={`Top ${num(props.dist.n)}`} value={pct((props.dist.top10000 / supply) * 100)} sub={`${compactLtc(props.dist.top10000)} ${C.ticker}`} /> : null}
+          </div>
         </Card>
         <Card title="Recently labelled" right={<a href="/labels?tab=recent">Registry →</a>}>
           {props.recentLabels.length ? (
@@ -378,6 +444,15 @@ export function RichListPage(props: {
 
 // ---------- address ----------
 
+/** Axis/tooltip format for a balance chart: compact, unless the range is too narrow to tell ticks apart. */
+function balanceFmt(pts: [number, number][]) {
+  const ys = pts.map((p) => p[1]);
+  const lo = Math.min(...ys), hi = Math.max(...ys);
+  const narrow = hi > 0 && (hi - lo) / hi < 0.02;
+  const d = hi - lo >= 100 ? 0 : hi - lo >= 1 ? 2 : 4;
+  return narrow ? (y: number) => `${y.toLocaleString('en-US', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d })} ${C.ticker}` : (y: number) => `${compactLtc(y * LITOSHI)} ${C.ticker}`;
+}
+
 export function AddressPage(props: {
   address: string;
   stats: AddressStats;
@@ -395,47 +470,50 @@ export function AddressPage(props: {
   turnstileKey?: string;
   related: { address: string; balance: number | null }[];
   mwebFlows?: Parameters<typeof MwebFlowsCard>[0] | null;
+  historySource?: 'daily' | 'txs';
 }) {
   const st = props.stats;
   const bal = st.chain_stats.funded_txo_sum - st.chain_stats.spent_txo_sum;
   const pend = st.mempool_stats.funded_txo_sum - st.mempool_stats.spent_txo_sum;
   const tags = autoTags({ tx_count: st.chain_stats.tx_count, last_active: props.info?.last_active ?? props.txs.find((t) => t.status.confirmed)?.status.block_time ?? null }, bal);
   const a = props.address;
+  const chips = (
+    <>
+      {props.labels.map((l) => (
+        <LabelChip label={l} link />
+      ))}
+      {tags.map((t) => (
+        <AutoTag text={t.text} title={t.title} />
+      ))}
+      {props.labels.length === 0 ? <span class="muted small">No labels yet.</span> : null}
+      <a class="chip add" href="#labels">
+        + label
+      </a>
+    </>
+  );
   return (
     <>
-      <div class="page-h">
-        <div class="kicker">
-          Address{props.rank ? <> · <a href={`/rich-list?page=${Math.ceil(props.rank / 100)}`}>Rank #{props.rank}</a></> : null} · {addressType(a)}
-        </div>
-        <h1 class="mono break">
-          {a} <Copy text={a} />
-        </h1>
-        <div class="chips">
-          {props.labels.map((l) => (
-            <LabelChip label={l} link />
-          ))}
-          {tags.map((t) => (
-            <AutoTag text={t.text} title={t.title} />
-          ))}
-          {props.labels.length === 0 ? <span class="muted small">No labels yet.</span> : null}
-          <a class="chip add" href="#labels">
-            + label
-          </a>
-        </div>
-      </div>
-      <div class="stats">
-        <Stat label="Balance" value={<Amount lit={bal} />} sub={<Usd lit={bal} price={props.price} />} />
-        {pend ? <Stat label="Unconfirmed" value={<Amount lit={pend} signed />} /> : null}
-        <Stat label="Total received" value={<Amount lit={st.chain_stats.funded_txo_sum} />} sub={st.chain_stats.funded_txo_count ? `${num(st.chain_stats.funded_txo_count)} outputs` : undefined} />
-        <Stat label="Total sent" value={<Amount lit={st.chain_stats.spent_txo_sum} />} sub={st.chain_stats.spent_txo_count ? `${num(st.chain_stats.spent_txo_count)} inputs` : undefined} />
-        <Stat label="Transactions" value={num(st.chain_stats.tx_count + st.mempool_stats.tx_count)} sub={props.info?.first_seen ? `since ${date(props.info.first_seen).slice(0, 10)}` : undefined} />
-      </div>
-
-      {props.history.length > 1 ? (
-        <Card title="Balance" right={<span class="muted small">reconstructed from the transactions below</span>}>
-          <LineChart points={props.history} step fmt={(y) => compactLtc(y * LITOSHI) + ' ' + C.ticker} />
-        </Card>
-      ) : null}
+      <AddressHeader
+        address={a}
+        kind={addressType(a)}
+        ticker={C.ticker}
+        uriScheme={C.name.toLowerCase()}
+        rank={props.rank}
+        rankHref={props.rank ? `/rich-list?page=${Math.ceil(props.rank / 100)}#r${props.rank}` : undefined}
+        chips={chips}
+        balance={<Amount lit={bal} />}
+        usd={props.price ? <Usd lit={bal} price={props.price} /> : null}
+        pending={pend ? <>Unconfirmed <Amount lit={pend} signed /></> : null}
+        facts={[
+          ['Total received', <><Amount lit={st.chain_stats.funded_txo_sum} />{st.chain_stats.funded_txo_count ? <span class="muted small"> in {num(st.chain_stats.funded_txo_count)} outputs</span> : null}</>],
+          ['Total sent', <><Amount lit={st.chain_stats.spent_txo_sum} />{st.chain_stats.spent_txo_count ? <span class="muted small"> in {num(st.chain_stats.spent_txo_count)} inputs</span> : null}</>],
+          ['Transactions', <>{num(st.chain_stats.tx_count + st.mempool_stats.tx_count)}</>],
+          ['First seen', props.info?.first_seen ? <>{date(props.info.first_seen).slice(0, 10)}</> : <span class="muted">unknown</span>],
+          ['Last active', props.info?.last_active ? <Time ts={props.info.last_active} /> : props.txs.find((t) => t.status.confirmed)?.status.block_time ? <Time ts={props.txs.find((t) => t.status.confirmed)!.status.block_time} /> : <span class="muted">unknown</span>],
+        ]}
+        chart={props.history.length > 1 ? <LineChart points={props.history} step label={`Balance (${C.ticker})`} fmt={balanceFmt(props.history)} height={190} /> : null}
+        chartNote={props.historySource === 'daily' ? 'daily rich list snapshots' : 'reconstructed from the latest transactions'}
+      />
 
       {props.mwebFlows ? <MwebFlowsCard {...props.mwebFlows} /> : null}
 
@@ -765,7 +843,6 @@ export function BlocksPage(props: { blocks: Block[]; from: number | null }) {
   const live = props.from === null && !!latest;
   const span = props.blocks.length > 1 ? (props.blocks[0].timestamp - last.timestamp) / (props.blocks.length - 1) : 0;
   const every = C.blockSeconds >= 120 ? `${C.blockSeconds / 60} minutes` : 'minute';
-  const maxSize = Math.max(1, ...props.blocks.slice(0, 10).map((b) => b.size || 0));
   return (
     <>
       <div class="page-h card-h">
@@ -782,49 +859,13 @@ export function BlocksPage(props: { blocks: Block[]; from: number | null }) {
       <div data-live-blocks={live ? '1' : undefined} data-tip={latest?.height ?? 0} data-interval={C.blockSeconds}>
         {live ? (
           <>
-            <div class="next-block">
-              <div class="stat">
-                <div class="stat-l">Latest block</div>
-                <div class="stat-v">
-                  <a href={`/block/${latest.height}`}>#{num(latest.height)}</a>
-                </div>
-                <div class="stat-s">
-                  {num(latest.tx_count)} txs, {bytes(latest.size)}
-                </div>
-              </div>
-              <div class="stat">
-                <div class="stat-l">Since last block</div>
-                <div class="stat-v" data-since={latest.timestamp}>
-                  {ago(latest.timestamp)}
-                </div>
-                <div class="nb-bar" data-nb={latest.timestamp} data-target={C.blockSeconds}>
-                  <i></i>
-                </div>
-              </div>
-              <div class="stat">
-                <div class="stat-l">Average block time</div>
-                <div class="stat-v">{span ? fmtDur(span) : 'unknown'}</div>
-                <div class="stat-s">last {props.blocks.length} blocks, target {fmtDur(C.blockSeconds)}</div>
-              </div>
-              <div class="stat">
-                <div class="stat-l">Txs in last {props.blocks.length} blocks</div>
-                <div class="stat-v">{num(props.blocks.reduce((s, b) => s + (b.tx_count || 0), 0))}</div>
-                <div class="stat-s">{num(Math.round(props.blocks.reduce((s, b) => s + (b.tx_count || 0), 0) / props.blocks.length))} per block</div>
-              </div>
+            <div class="tiles">
+              <StatTile label="Latest block" value={<a href={`/block/${latest.height}`}>#{num(latest.height)}</a>} sub={`${num(latest.tx_count)} txs, ${bytes(latest.size)}`} />
+              <StatTile label="Since last block" value={<span data-since={latest.timestamp}>{ago(latest.timestamp).replace(' ago', '')}</span>} sub={<span class="nb-bar" data-nb={latest.timestamp} data-target={C.blockSeconds}><i></i></span>} />
+              <StatTile label="Average block time" value={span ? fmtDur(span) : 'unknown'} sub={`last ${props.blocks.length} blocks, target ${fmtDur(C.blockSeconds)}`} />
+              <StatTile label={`Txs in last ${props.blocks.length} blocks`} value={num(props.blocks.reduce((s, b) => s + (b.tx_count || 0), 0))} sub={`${num(Math.round(props.blocks.reduce((s, b) => s + (b.tx_count || 0), 0) / props.blocks.length))} per block`} />
             </div>
-            <div class="blk-strip" aria-label="Latest blocks">
-              {props.blocks.slice(0, 10).map((b) => (
-                <a class="blk" href={`/block/${b.height}`} data-h={b.height}>
-                  <span class="blk-fill" style={`height:${Math.round(((b.size || 0) / maxSize) * 100)}%`}></span>
-                  <b>#{num(b.height)}</b>
-                  <span>{num(b.tx_count)} txs</span>
-                  <span>{bytes(b.size)}</span>
-                  <span>
-                    <Time ts={b.timestamp} />
-                  </span>
-                </a>
-              ))}
-            </div>
+            <BlockRail title="Latest blocks" mined={railMined(props.blocks, 12)} feeUnit={`${C.small}/vB`} blockSeconds={C.blockSeconds} />
           </>
         ) : null}
         <Card>

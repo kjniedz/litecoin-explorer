@@ -30,7 +30,13 @@ function niceTicks(lo: number, hi: number, n = 4): number[] {
   return out;
 }
 
-export function TimeChart(props: { s: Series; lines: Line[]; fmt: (v: number) => string; height?: number; stacked?: boolean; step?: boolean; zero?: boolean; label: string; max?: number }) {
+let gradSeq = 0;
+
+/**
+ * Time series chart. Single-line charts get a gradient area fill (turn off with area={false});
+ * hovering shows a crosshair, a dot on each line and a tooltip (public/app.js).
+ */
+export function TimeChart(props: { s: Series; lines: Line[]; fmt: (v: number) => string; height?: number; stacked?: boolean; step?: boolean; zero?: boolean; label: string; max?: number; area?: boolean }) {
   const { s, lines } = props;
   const n = s.x.length;
   if (n < 2) return <p class="muted small">No data for this range yet.</p>;
@@ -84,16 +90,45 @@ export function TimeChart(props: { s: Series; lines: Line[]; fmt: (v: number) =>
       })
     : [];
 
-  // tooltip payload: positions, time labels, formatted values (top series first)
+  // Gradient area under a lone line: closes the line path down to the baseline.
+  const area = !props.stacked && lines.length === 1 && props.area !== false;
+  const gid = area ? `tcg${++gradSeq}` : '';
+  let areaPath = '';
+  if (area) {
+    // one closed shape per unbroken run of points, down to the bottom of the plot
+    const vals = tops[0];
+    let run: number[] = [];
+    const flush = () => {
+      if (run.length > 1) {
+        const pts = run.map((i) => [sx(s.x[i]).toFixed(1), sy(vals[i] as number).toFixed(1)]);
+        let d = `M${pts[0][0]},${H}L${pts[0][0]},${pts[0][1]}`;
+        for (let j = 1; j < pts.length; j++) d += props.step ? `H${pts[j][0]}V${pts[j][1]}` : `L${pts[j][0]},${pts[j][1]}`;
+        areaPath += `${d}L${pts[pts.length - 1][0]},${H}Z`;
+      }
+      run = [];
+    };
+    vals.forEach((v, i) => (v === null || !Number.isFinite(v) ? flush() : run.push(i)));
+    flush();
+  }
+
+  // tooltip payload: positions, time labels, formatted values (top series first), and for line
+  // charts each point's height as a fraction of the plot so the hover dot sits on the line
   const order = props.stacked ? [...lines.keys()].reverse() : [...lines.keys()];
   const tip = {
     p: s.x.map((x) => +((x - x0) / span).toFixed(4)),
     t: s.x.map((x) => tlabel(x, span, true)),
-    s: order.map((k) => ({ n: lines[k].name, c: lines[k].color, v: (s.ys[lines[k].key] ?? []).map((v) => (v === null || v === undefined ? '-' : props.fmt(v))) })),
+    s: order.map((k) => ({
+      n: lines[k].name,
+      c: lines[k].color,
+      v: (s.ys[lines[k].key] ?? []).map((v) => (v === null || v === undefined ? '-' : props.fmt(v))),
+      y: props.stacked ? undefined : (tops[k] ?? []).map((v) => (v === null || v === undefined || !Number.isFinite(v) ? null : +(sy(v) / H).toFixed(4))),
+    })),
   };
   const xt = [0, 0.25, 0.5, 0.75, 1];
+  // y axis gutter sized to the longest tick label (about 6.4px per character at the axis font size)
+  const yw = Math.round(Math.min(150, Math.max(40, Math.max(...ticks.map((t) => props.fmt(t).length)) * 6.4 + 10)));
   return (
-    <figure class="tc" data-tc={JSON.stringify(tip)} aria-label={props.label}>
+    <figure class="tc" data-tc={JSON.stringify(tip)} aria-label={props.label} style={`--yw:${yw}px`}>
       {lines.length > 1 ? (
         <div class="tc-legend small">
           {order.map((k) => (
@@ -111,11 +146,23 @@ export function TimeChart(props: { s: Series; lines: Line[]; fmt: (v: number) =>
           </span>
         ))}
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={props.label}>
+          {area ? (
+            <defs>
+              <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" style={`stop-color:var(--${lines[0].color});stop-opacity:.32`} />
+                <stop offset="1" style={`stop-color:var(--${lines[0].color});stop-opacity:0`} />
+              </linearGradient>
+            </defs>
+          ) : null}
           {ticks.map((t) => (
             <line x1="0" x2={W} y1={sy(t).toFixed(1)} y2={sy(t).toFixed(1)} class="tc-grid" vector-effect="non-scaling-stroke" />
           ))}
           {props.stacked
             ? areas.map((d, k) => <path d={d} style={`fill:var(--${lines[k].color})`} class="tc-band" />)
+            : null}
+          {area ? <path d={areaPath} fill={`url(#${gid})`} class="tc-area" /> : null}
+          {props.stacked
+            ? null
             : tops.map((t, k) => <path d={path(t)} style={`stroke:var(--${lines[k].color})`} class="tc-line" vector-effect="non-scaling-stroke" />)}
         </svg>
       </div>

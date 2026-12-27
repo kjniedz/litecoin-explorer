@@ -88,6 +88,23 @@ export function FeeTiers(props: { fees: { fastestFee: number; halfHourFee: numbe
     ['Medium priority', f.halfHourFee],
     ['High priority', f.fastestFee],
   ];
+  const cost = (r: number) => `~${num(r * vb)} ${C.small}` + (props.price ? ` · $${((r * vb * props.price) / LITOSHI).toFixed(4)}` : '');
+  // A quiet mempool quotes the same rate for every priority: one number, not four identical tiles.
+  if (tiers.every(([, r]) => r === tiers[0][1])) {
+    const r = tiers[0][1];
+    return (
+      <div class="fee-one">
+        <div>
+          <div class="muted small">Any priority</div>
+          <div class="fee-one-v">
+            {r} <span class="small muted">{unit()}</span>
+          </div>
+          <div class="muted small">{cost(r)} for a typical payment</div>
+        </div>
+        <p class="small muted">The mempool is clear, so every priority pays the same rate and should confirm in the next block.</p>
+      </div>
+    );
+  }
   return (
     <div class="fee-tiers">
       {tiers.map(([n, r]) => (
@@ -96,10 +113,7 @@ export function FeeTiers(props: { fees: { fastestFee: number; halfHourFee: numbe
           <div class="big">
             {r} <span class="small muted">{unit()}</span>
           </div>
-          <div class="muted small">
-            ~{num(r * vb)} {C.small}
-            {props.price ? ` · $${((r * vb * props.price) / LITOSHI).toFixed(4)}` : ''}
-          </div>
+          <div class="muted small">{cost(r)}</div>
         </div>
       ))}
     </div>

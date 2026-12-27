@@ -3,7 +3,9 @@
 import type { Coin } from '../lib/coin';
 import type { NetStats, RichRow } from '../lib/types';
 import { compactLtc, num, pct, usd } from '../lib/format';
-import { Card } from './ui';
+import { Card, SearchHero } from './ui';
+import { SITES, type SiteId } from '../lib/sites';
+import type { AltSummary } from '../lib/hubtiles';
 import { MiningPromo } from './mining-hub';
 
 export interface HubCoin {
@@ -16,19 +18,79 @@ export interface HubCoin {
   mweb?: number | null;
 }
 
+function compactNum(n: number) {
+  return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(0) + 'K' : String(n);
+}
+
 function short(a: string) {
   return a.length > 22 ? `${a.slice(0, 10)}…${a.slice(-8)}` : a;
 }
 
-export function HubPage(props: { coins: HubCoin[]; site: string }) {
+export interface HubAlt {
+  id: SiteId;
+  s: AltSummary | null;
+  stale: boolean;
+}
+
+/** Ticker initials in the chain accent: a neutral mark, deliberately not any project's logo. */
+function ChainMark(props: { id: SiteId }) {
+  const t = SITES[props.id].ticker || SITES[props.id].word;
+  return <span class="ct-mark">{t.length > 5 ? t.slice(0, 4) : t}</span>;
+}
+
+function ChainTile(props: { id: SiteId; price: number | null; height: number | null; extra?: string; status: 'live' | 'stale' | 'down' | 'soon' }) {
+  const site = SITES[props.id];
+  const statusText = { live: 'Live', stale: 'Cached', down: 'Unavailable', soon: 'Coming soon' }[props.status];
+  return (
+    <a class="chain-tile" href={`/${props.id}`} style={`--c:${site.accent}`}>
+      <div class="ct-h">
+        <ChainMark id={props.id} />
+        <div class="ct-name">
+          {site.chain}
+          <span>{site.name}</span>
+        </div>
+        <span class={`ct-status ${props.status === 'live' ? 'live' : ''}`}>{statusText}</span>
+      </div>
+      <div class="ct-price">{props.status === 'soon' ? 'Testnet' : props.price ? usd(props.price) : <span class="muted">No price feed</span>}</div>
+      <div class="ct-meta">
+        <span>{props.height ? `Block ${num(props.height)}` : props.status === 'soon' ? 'Mainnet pending' : 'Height unknown'}</span>
+        {props.extra ? <span>{props.extra}</span> : null}
+      </div>
+      <span class="ct-go">Open {site.name} →</span>
+    </a>
+  );
+}
+
+export function HubPage(props: { coins: HubCoin[]; site: string; alts?: HubAlt[] }) {
+  const ltc = props.coins.find((h) => h.coin.id === 'ltc');
+  const examples: [string, string][] = [];
+  if (ltc?.stats?.height) examples.push([`Litecoin block ${num(ltc.stats.height)}`, `/search?q=${ltc.stats.height}`]);
+  if (ltc?.top[0]) examples.push([`${ltc.top[0].address.slice(0, 8)}…`, `/search?q=${ltc.top[0].address}`]);
+  examples.push(['Binance', '/search?q=Binance']);
   return (
     <>
-      <section class="hero">
-        <h1>Explorers for Litecoin and the merge-mined Scrypt chains</h1>
-        <p class="lead">
-          {props.site} ranks the biggest addresses on the Scrypt chains, labels who owns them and tracks every block. Paste any address, transaction id or block into the search box and it finds the right chain.
-        </p>
-      </section>
+      <SearchHero
+        title="Explorers for the Scrypt chains"
+        lead={<>{props.site} ranks the biggest addresses on Litecoin and the merge-mined Scrypt chains, labels who owns them and tracks every block. Paste an address, transaction id or block and it finds the right chain.</>}
+        placeholder="Search any chain: address, transaction, block or label"
+        hint="Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin"
+        examples={examples}
+      />
+      <div class="chain-tiles">
+        {props.coins.map((h) => (
+          <ChainTile
+            id={h.coin.id as SiteId}
+            price={h.stats?.price_usd || null}
+            height={h.stats?.height || null}
+            extra={h.stats?.tx_24h ? `${compactNum(h.stats.tx_24h)} txs/day` : undefined}
+            status={h.stats ? 'live' : 'down'}
+          />
+        ))}
+        {(props.alts ?? []).map((a) => (
+          <ChainTile id={a.id} price={a.s?.priceUsd ?? null} height={a.s?.height ?? null} extra={a.s?.mempool ? `${num(a.s.mempool)} in mempool` : undefined} status={a.s ? (a.stale ? 'stale' : 'live') : 'down'} />
+        ))}
+        <ChainTile id="litvm" price={null} height={null} status="soon" />
+      </div>
       <div class="hub-grid">
         {props.coins.map((h) => (
           <HubCard h={h} />

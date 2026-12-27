@@ -13,7 +13,8 @@ import { mweb, sumBuckets } from './lib/mweb';
 import { flowCoverage, flowsForAddresses, indexMweb, largestFlows, topCounterparties } from './lib/mwebflow';
 import { MwebBlockSection, MwebBlocksPage, MwebKernelPage, MwebOutputPage, MwebPage } from './views/mweb';
 import { kvGet } from './lib/kv';
-import { etaFor, MINING_RANGES, pickRange, poolHistory, setSpaceDb, space, STAT_RANGES, warmCharts } from './lib/space';
+import { statsHistory } from './lib/history';
+import { computed, etaFor, MINING_RANGES, pickRange, poolHistory, setSpaceDb, space, STAT_RANGES, warmCharts } from './lib/space';
 import { BlockFeesSection, BroadcastPage, GRAPHS, graphBody, GraphsPage, MiningPage, NetMempoolPage, PoolPage, PoolsPage, TxNetworkCard, type GraphId } from './views/network';
 import { allLabelsForAddress, clientHash, labelsFor, myVotes, rateLimit, submitLabel, verifyTurnstile, vote, HIDE_SCORE } from './lib/labels';
 import { day, LITOSHI } from './lib/format';
@@ -24,6 +25,7 @@ import { SiteAbout } from './views/soon';
 import { whaleRoutes } from './whales-routes';
 import { listWhales, relabelWhales, scanWhales } from './lib/whales';
 import { WhaleMovesCard } from './views/whales';
+import { RetryCard } from './views/ui';
 import {
   AddressPage,
   AdminPage,
@@ -153,6 +155,16 @@ function ioAddresses(txs: Tx[]): string[] {
   return out;
 }
 
+/** Daily total held by the top 100, last 8 days (for the home sparkline). Cached: it scans rich_daily. */
+function top100Series(c: C): Promise<number[]> {
+  return computed(`top100:${COIN.id}`, 3600, c.executionCtx, async () => {
+    const { results } = await c.env.DB.prepare('SELECT day, TOTAL(balance) AS b FROM rich_daily WHERE day >= ? AND rank <= 100 GROUP BY day ORDER BY day')
+      .bind(day(ts() - 8 * 86400))
+      .all<{ day: string; b: number }>();
+    return results.map((r) => r.b);
+  }).catch(() => []);
+}
+
 // ---------- pages ----------
 
 app.get('/', async (c) => {
@@ -169,14 +181,19 @@ app.get('/', async (c) => {
     mwebBalance(c),
     listWhales(c.env.DB, { limit: 6 }).catch(() => []),
   ]);
-  const [fees, diff, price] = COIN.id === 'ltc'
-    ? await Promise.all([chain.fees(c.executionCtx).catch(() => null), space.diffAdj(c.executionCtx).catch(() => null), chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0)])
-    : [null, null, 0];
+  const [fees, diff, price, pending, hist, top100] = await Promise.all([
+    COIN.id === 'ltc' ? chain.fees(c.executionCtx).catch(() => null) : null,
+    COIN.id === 'ltc' ? space.diffAdj(c.executionCtx).catch(() => null) : null,
+    COIN.id === 'ltc' ? chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0) : 0,
+    COIN.id === 'ltc' ? space.mempoolBlocks(c.executionCtx).catch(() => []) : [],
+    statsHistory(c.env.DB),
+    top100Series(c),
+  ]);
   const labels = await labelsFor(c.env.DB, [...rows.map((r) => r.address), ...whales.flatMap((w) => [w.from_addr ?? '', w.to_addr ?? ''])]);
   return page(
     c,
     `${COIN.name} Explorer and Rich List`,
-    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees, diff, price } : null} whales={<WhaleMovesCard rows={whales} labels={labels} price={stats?.price_usd ?? 0} />} />,
+    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees, diff, price } : null} whales={<WhaleMovesCard rows={whales} labels={labels} price={stats?.price_usd ?? 0} />} hist={hist} top100={top100} pending={pending} />,
     { description: `${COIN.name} (${COIN.ticker}) block explorer and rich list: the top 10,000 ${COIN.ticker} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''}, live blocks and a free API.`, crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`]] },
   );
 });
@@ -255,7 +272,7 @@ app.get('/address/:addr', async (c) => {
   if (a !== c.req.param('addr')) return c.redirect(`/address/${a}`, 301);
   const after = c.req.query('after');
   try {
-    const [stats, txPage, tip, price, labels, rankRow, info, flows] = await Promise.all([
+    const [stats, txPage, tip, price, labels, rankRow, info, flows, daily] = await Promise.all([
       chain.address(a, c.executionCtx),
       chain.addressTxs(a, after && /^([0-9a-f]{64}|\d{1,6})$/.test(after) ? after : undefined, c.executionCtx),
       chain.tipHeight(c.executionCtx).catch(() => 0),
@@ -264,6 +281,13 @@ app.get('/address/:addr', async (c) => {
       c.env.DB.prepare('SELECT rank FROM rich_list WHERE address = ?').bind(a).first<{ rank: number }>(),
       c.env.DB.prepare('SELECT tx_count, last_active, first_seen FROM address_info WHERE address = ?').bind(a).first<{ tx_count: number; last_active: number; first_seen: number }>(),
       COIN.id === 'ltc' && !after ? flowsForAddresses(c.env.DB, [a], 10).catch(() => null) : Promise.resolve(null),
+      after
+        ? Promise.resolve([] as { day: string; balance: number }[])
+        : c.env.DB.prepare('SELECT day, balance FROM rich_daily WHERE address = ? AND day >= ? ORDER BY day')
+            .bind(a, day(ts() - 90 * 86400))
+            .all<{ day: string; balance: number }>()
+            .then((r) => r.results)
+            .catch(() => [] as { day: string; balance: number }[]),
     ]);
     const txs = txPage.txs;
     if (!stats.chain_stats.tx_count && info?.tx_count) stats.chain_stats.tx_count = info.tx_count;
@@ -287,6 +311,22 @@ app.get('/address/:addr', async (c) => {
       history.reverse();
       // extend the line to now at the current balance
       if (history.length) history.push([ts(), (stats.chain_stats.funded_txo_sum - stats.chain_stats.spent_txo_sum) / LITOSHI]);
+    }
+    // The header chart covers 90 days: daily rich list snapshots when we have them, else the
+    // reconstruction above clipped to the window (holding the balance that was current at its start).
+    const from90 = ts() - 90 * 86400;
+    let chart: [number, number][] = [];
+    let chartSource: 'daily' | 'txs' = 'txs';
+    // Daily snapshots win when they cover (nearly) the whole window or nothing else is known.
+    const dailyFull = daily.length >= 2 && Date.parse(daily[0].day + 'T00:00:00Z') / 1000 <= from90 + 7 * 86400;
+    if (daily.length >= 2 && (dailyFull || history.length <= 2)) {
+      chart = daily.map((d) => [Date.parse(d.day + 'T00:00:00Z') / 1000, d.balance / LITOSHI] as [number, number]);
+      chart.push([ts(), (stats.chain_stats.funded_txo_sum - stats.chain_stats.spent_txo_sum) / LITOSHI]);
+      chartSource = 'daily';
+    } else if (history.length > 2) {
+      const before = history.filter((p) => p[0] < from90).pop();
+      chart = history.filter((p) => p[0] >= from90);
+      if (before) chart.unshift([from90, before[1]]);
     }
     const confirmed = txs.filter((t) => t.status.confirmed);
     const nextCursor = txPage.next && (after || stats.chain_stats.tx_count > confirmed.length) ? txPage.next : null;
@@ -314,7 +354,8 @@ app.get('/address/:addr', async (c) => {
         ioLabels={ioLabels}
         myVotes={votes}
         rank={rankRow?.rank ?? null}
-        history={history.length > 2 ? history : []}
+        history={chart.length > 1 ? chart : []}
+        historySource={chartSource}
         tip={tip}
         price={price}
         info={info ?? null}
@@ -1102,7 +1143,8 @@ app.notFound((c) => page(c, 'Not found', <MessagePage title="Page not found" bod
 app.onError((err, c) => {
   console.error('error', c.req.url, err);
   if (c.req.path.startsWith('/api/')) return c.json({ error: 'upstream or server error' }, 502);
-  return page(c, 'Error', <MessagePage title="Something went wrong" body="The chain data source may be busy. Refresh in a moment." />, { noindex: true }, 502);
+  const u = new URL(c.req.url);
+  return page(c, 'Data source busy', <RetryCard status={502} retry={u.pathname + u.search} body={`The ${COIN.name} data source did not answer in time. Nothing is wrong with the page you asked for; try again in a few seconds.`} />, { noindex: true }, 502);
 });
 
 /** The per-coin app. src/worker.tsx mounts it under /{coin} with that coin's env and context. */
