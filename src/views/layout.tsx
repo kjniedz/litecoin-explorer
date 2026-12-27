@@ -25,7 +25,7 @@ export interface PageMeta {
   sources?: string; // data source credit in the footer on non-coin sites
 }
 
-const ASSET_V = '18';
+const ASSET_V = '19';
 const BRAND = 'ScryptScan';
 
 export function Logo(props: { size?: number }) {
@@ -55,8 +55,9 @@ function Head(props: { meta: PageMeta; fullTitle: string; desc: string; coin: st
   const { meta, fullTitle, desc } = props;
   const root = (meta.rootUrl ?? meta.siteUrl).replace(/\/$/, '');
   const url = meta.siteUrl + meta.path;
-  const image = root + (meta.image ?? (props.coin === 'ltc' ? '/og-ltc.png' : props.coin === 'doge' ? '/og-doge.png' : '/og.png'));
-  const favicon = props.coin === 'doge' ? '/favicon-doge.svg' : '/favicon.svg';
+  const chainSite = props.coin !== 'hub' && props.coin in SITES;
+  const image = root + (meta.image ?? (chainSite ? `/og-${props.coin}.png` : '/og.png'));
+  const favicon = chainSite && props.coin !== 'ltc' ? `/favicon-${props.coin}.svg` : '/favicon.svg';
   const brand = meta.brand ?? BRAND;
   const ld: object[] = [...(meta.jsonld ?? [])];
   if (meta.crumbs?.length) {

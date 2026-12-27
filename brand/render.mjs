@@ -26,7 +26,7 @@ await png(
 
 // Share cards, 1200x630
 const FONT = `'Helvetica Neue', Helvetica, Arial, sans-serif`;
-function card({ title, sub, chips, accent }) {
+function card({ title, sub, chips, accent, word = 'Scrypt', domain = 'scryptscan.com', gold = '#e2b93b' }) {
   const chipEls = chips
     .map((c, i) => {
       const x = 96 + chips.slice(0, i).reduce((s, t) => s + t.length * 15 + 56, 0);
@@ -43,22 +43,29 @@ function card({ title, sub, chips, accent }) {
   <rect width="1200" height="630" fill="url(#grid)"/>
   <rect width="1200" height="630" fill="url(#glow)"/>
   <g transform="translate(96 92) scale(1.5)">${mark}</g>
-  <text x="212" y="152" font-family="${FONT}" font-size="54" font-weight="700" fill="#ffffff" letter-spacing="-1">Scrypt<tspan fill="#e2b93b">Scan</tspan></text>
+  <text x="212" y="152" font-family="${FONT}" font-size="54" font-weight="700" fill="#ffffff" letter-spacing="-1">${word}<tspan fill="${gold}">Scan</tspan></text>
   <text x="96" y="292" font-family="${FONT}" font-size="68" font-weight="700" fill="#ffffff" letter-spacing="-1.5">${title}</text>
   <text x="96" y="358" font-family="${FONT}" font-size="32" fill="#9fb0cc">${sub}</text>
   ${chipEls}
-  <text x="1104" y="572" text-anchor="end" font-family="${FONT}" font-size="26" font-weight="600" fill="#7f93b5">scryptscan.com</text>
+  <text x="1104" y="572" text-anchor="end" font-family="${FONT}" font-size="26" font-weight="600" fill="#7f93b5">${domain}</text>
 </svg>`;
 }
 
 const cards = {
-  'og.png': { title: 'The Scrypt chain explorer', sub: 'Litecoin and Dogecoin rich lists, address labels and blocks.', chips: ['Litecoin', 'Dogecoin', 'Free API', 'MCP server'], accent: '#5b8ee0' },
-  'og-ltc.png': { title: 'Litecoin rich list and explorer', sub: 'Top 10,000 LTC addresses, owner labels, MWEB and mining.', chips: ['LTC', 'Rich list', 'MWEB', 'Mining'], accent: '#5b8ee0' },
-  'og-doge.png': { title: 'Dogecoin rich list and explorer', sub: 'Top 10,000 DOGE addresses, owner labels and blocks.', chips: ['DOGE', 'Rich list', 'Labels', 'Blocks'], accent: '#e2b93b' },
+  'og.png': { title: 'The Scrypt chain explorers', sub: 'Litecoin, Dogecoin and the merge-mined chains in one family.', chips: ['LTC', 'DOGE', 'BELLS', 'PEP', 'Free API'], accent: '#5b8ee0' },
+  'og-ltc.png': { word: 'Litecoin', domain: 'litecoinscan.com', title: 'Litecoin explorer and rich list', sub: 'Top LTC addresses, owner labels, whale alerts, MWEB and mining.', chips: ['LTC', 'Rich list', 'Whales', 'MWEB'], accent: '#5b8ee0' },
+  'og-doge.png': { word: 'Dogecoin', domain: 'dogecoinscan.com', title: 'Dogecoin explorer and rich list', sub: 'Top DOGE addresses, owner labels, whale alerts and blocks.', chips: ['DOGE', 'Rich list', 'Whales', 'Labels'], accent: '#e2b93b' },
+  'og-bells.png': { word: 'Bellscoin', domain: 'bellscoinscan.com', title: 'Bellscoin explorer', sub: 'BELLS blocks, transactions, addresses and inscriptions.', chips: ['BELLS', 'Blocks', 'Addresses', 'Inscriptions'], accent: '#ec7d5e', gold: '#ec7d5e' },
+  'og-pep.png': { word: 'Pepecoin', domain: 'pepecoinscan.com', title: 'Pepecoin explorer', sub: 'PEP blocks, transactions and addresses.', chips: ['PEP', 'Blocks', 'Addresses', 'Free API'], accent: '#5cc479', gold: '#5cc479' },
+  'og-dingo.png': { word: 'Dingocoin', domain: 'dingocoinscan.com', title: 'Dingocoin explorer', sub: 'DINGO blocks, transactions and addresses.', chips: ['DINGO', 'Blocks', 'Addresses', 'Free API'], accent: '#e8964d', gold: '#e8964d' },
+  'og-litvm.png': { word: 'LitVM', domain: 'litvmscan.com', title: 'LitVM explorer', sub: 'The zero-knowledge layer 2 for Litecoin. Mainnet coming soon.', chips: ['zkLTC', 'Blocks', 'Bridge', 'Contracts'], accent: '#8c83f0', gold: '#8c83f0' },
 };
 for (const [file, c] of Object.entries(cards)) {
   const svg = card(c);
   writeFileSync(new URL(`./${file.replace('.png', '.svg')}`, import.meta.url), svg);
   await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toFile(join(pub, file));
 }
+// Per-site favicons: the logo with the gold block in the site accent.
+const FAV = { doge: '#d9b84a', bells: '#ec7d5e', pep: '#5cc479', dingo: '#e8964d', litvm: '#8c83f0' };
+for (const [id, color] of Object.entries(FAV)) writeFileSync(join(pub, `favicon-${id}.svg`), logo.replaceAll('#e2b93b', color));
 console.log('rendered');
