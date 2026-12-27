@@ -52,8 +52,9 @@
     { "name": "RL_PRO", "namespace_id": "4402", "simple": { "limit": 600, "period": 60 } }
   ],
   "triggers": {
-    // */5: address enrichment + network stats; :07 hourly: rich list refresh (every chain)
-    "crons": ["*/5 * * * *", "7 * * * *"]
+    // */5: address enrichment + network stats; :07 hourly: rich list refresh (every chain);
+    // 2-59/5: Bellscoin/Pepecoin/Dingocoin block crawl + Pepecoin backfill (src/alts, ALTS_CRON)
+    "crons": ["*/5 * * * *", "7 * * * *", "2-59/5 * * * *"]
   },
   "vars": {
     "HUB_NAME": "ScryptScan",
