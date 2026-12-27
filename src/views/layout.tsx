@@ -2,6 +2,7 @@ import type { Child } from 'hono/jsx';
 import { C } from '../lib/coin';
 import { raw } from 'hono/html';
 import { absUrl, CHAIN_SITE_IDS, SITES, type SiteId } from '../lib/sites';
+import { MARK, MARK_COLOR } from '../lib/marks';
 
 export interface PageMeta {
   title: string;
@@ -26,19 +27,23 @@ export interface PageMeta {
   hideSearch?: boolean; // the page has its own hero search (family site home pages)
 }
 
-const ASSET_V = '20';
+const ASSET_V = '21';
 const BRAND = 'ScryptScan';
 
-export function Logo(props: { size?: number }) {
-  const s = props.size ?? 30;
+/**
+ * The site's viewfinder mark (src/lib/marks.ts): ink brackets, a block in the site color, the chain glyph.
+ * Ink follows the theme through CSS variables; the hub block is ink with a paper glyph.
+ */
+export function Logo(props: { id?: SiteId; size?: number }) {
+  const s = props.size ?? 32;
+  const id = props.id ?? 'hub';
+  const hub = id === 'hub';
+  const b = MARK.block;
   return (
     <svg width={s} height={s} viewBox="0 0 64 64" aria-hidden="true" class="logo">
-      <rect width="64" height="64" rx="15" fill="#0d1b34" />
-      <path d="M41.5 41.5 51 51" stroke="#e2b93b" stroke-width="7.5" stroke-linecap="round" />
-      <circle cx="28" cy="28" r="15.5" fill="#13274a" stroke="#8fb0ea" stroke-width="5.5" />
-      <path d="M25.5 25.5 30.5 30.5" stroke="#7f9cc9" stroke-width="2.2" stroke-linecap="round" />
-      <rect x="18.5" y="18.5" width="9" height="9" rx="2" fill="#c7d6f2" />
-      <rect x="28.5" y="28.5" width="9" height="9" rx="2" fill="#e2b93b" />
+      <path fill="none" style="stroke:var(--ink)" stroke-width={MARK.bracketWidth} stroke-linecap="round" d={MARK.brackets} />
+      <rect x={b.x} y={b.y} width={b.size} height={b.size} rx={b.r} fill={hub ? undefined : MARK_COLOR[id]} style={hub ? 'fill:var(--ink)' : undefined} />
+      <path fill="none" stroke={hub ? undefined : '#fff'} style={hub ? 'stroke:var(--panel)' : undefined} stroke-width={MARK.glyphWidth} stroke-linecap="round" stroke-linejoin="round" d={MARK.glyphs[id]} />
     </svg>
   );
 }
@@ -58,7 +63,8 @@ function Head(props: { meta: PageMeta; fullTitle: string; desc: string; coin: st
   const url = meta.siteUrl + meta.path;
   const chainSite = props.coin !== 'hub' && props.coin in SITES;
   const image = root + (meta.image ?? (chainSite ? `/og-${props.coin}.png` : '/og.png'));
-  const favicon = chainSite && props.coin !== 'ltc' ? `/favicon-${props.coin}.svg` : '/favicon.svg';
+  // Per-site icon set from brand/render.mjs: favicon-{id}.svg, apple-touch-icon-{id}.png, site-{id}.webmanifest.
+  const sfx = chainSite ? `-${props.coin}` : '';
   const brand = meta.brand ?? BRAND;
   const ld: object[] = [...(meta.jsonld ?? [])];
   if (meta.crumbs?.length) {
@@ -92,9 +98,9 @@ function Head(props: { meta: PageMeta; fullTitle: string; desc: string; coin: st
       <meta name="twitter:description" content={desc} />
       <meta name="twitter:image" content={image} />
       <meta name="theme-color" content="#0b1220" />
-      <link rel="icon" href={favicon} type="image/svg+xml" />
-      <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-      <link rel="manifest" href="/site.webmanifest" />
+      <link rel="icon" href={`/favicon${sfx}.svg?v=${ASSET_V}`} type="image/svg+xml" />
+      <link rel="apple-touch-icon" href={`/apple-touch-icon${sfx}.png?v=${ASSET_V}`} />
+      <link rel="manifest" href={`/site${sfx}.webmanifest`} />
       <link rel="search" type="application/opensearchdescription+xml" title={brand} href="/opensearch.xml" />
       <link rel="stylesheet" href={`/style.css?v=${ASSET_V}`} />
       {raw(`<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>`)}
@@ -193,7 +199,7 @@ function Footer(props: { meta: PageMeta }) {
         <div class="foot-grid">
           <div class="foot-brand">
             <a class="brand" href="/">
-              <Logo size={28} />
+              <Logo id={site.id} size={28} />
               <Wordmark id={site.id} />
             </a>
             <p class="muted small">{site.id === 'hub' ? 'Free rich lists, open address labels and block explorers for the Scrypt chains, with a public API and an MCP server for AI agents.' : `${site.tagline} Part of the ${BRAND} family of free explorers.`}</p>
@@ -280,7 +286,7 @@ export function Layout(props: { meta: PageMeta; children: Child }) {
         <header class="top">
           <div class="wrap top-in">
             <a class="brand" href="/" aria-label={`${meta.brand ?? BRAND} home`}>
-              <Logo />
+              <Logo id={C.id as SiteId} />
               <Wordmark id={C.id as SiteId} />
             </a>
             <form class="search" action="/search" method="get" role="search">
@@ -397,7 +403,7 @@ function SiteLayout(props: { meta: PageMeta; desc: string; children: Child }) {
         <header class="top">
           <div class="wrap top-in">
             <a class="brand" href="/" aria-label={`${site.name} home`}>
-              <Logo />
+              <Logo id={id} />
               <Wordmark id={id} />
             </a>
             {meta.hideSearch ? null : (

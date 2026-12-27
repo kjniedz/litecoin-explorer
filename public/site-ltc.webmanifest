@@ -1,0 +1,29 @@
+{
+  "name": "LitecoinScan",
+  "short_name": "LitecoinScan",
+  "description": "Litecoin block explorer, rich list, whale alerts and address labels.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1426",
+  "theme_color": "#0b1426",
+  "icons": [
+    {
+      "src": "/icon-ltc-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-ltc-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-ltc-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
