@@ -1,17 +1,16 @@
 {
   "name": "litecoin-explorer",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Litecoin and Dogecoin rich lists, open address label registry and block explorers on Cloudflare Workers",
   "scripts": {
     "dev": "wrangler dev --port 8811",
     "deploy": "XDG_CONFIG_HOME=$HOME/.config/wrangler-personal wrangler deploy",
     "deploy:doge": "XDG_CONFIG_HOME=$HOME/.config/wrangler-personal wrangler deploy --env dogecoin",
-    "dev:doge": "wrangler dev --env dogecoin --port 8812",
-    "typecheck": "tsc --noEmit",
+        "typecheck": "tsc --noEmit",
     "db:migrate:local": "wrangler d1 migrations apply litecoin-explorer --local",
     "db:migrate:remote": "XDG_CONFIG_HOME=$HOME/.config/wrangler-personal wrangler d1 migrations apply litecoin-explorer --remote",
-    "db:migrate:local:doge": "wrangler d1 migrations apply dogecoin-explorer --local --env dogecoin",
-    "db:migrate:remote:doge": "XDG_CONFIG_HOME=$HOME/.config/wrangler-personal wrangler d1 migrations apply dogecoin-explorer --remote --env dogecoin"
+    "db:migrate:local:doge": "wrangler d1 migrations apply dogecoin-explorer --local",
+    "db:migrate:remote:doge": "XDG_CONFIG_HOME=$HOME/.config/wrangler-personal wrangler d1 migrations apply dogecoin-explorer --remote"
   },
   "license": "MIT",
   "type": "module",

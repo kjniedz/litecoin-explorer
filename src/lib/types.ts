@@ -9,6 +9,7 @@ export interface Env {
   CHAIN?: string; // ltc | doge
   SISTER_URL?: string; // the other coin's deployment
   SISTER_NAME?: string;
+  COIN_LINKS?: { id: string; name: string; url: string; on: boolean }[]; // coin switcher, set by worker.tsx
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;
 }

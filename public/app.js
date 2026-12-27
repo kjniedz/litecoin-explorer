@@ -43,7 +43,7 @@
     if (v) {
       var row = v.closest('[data-label-id]');
       var id = row.getAttribute('data-label-id');
-      fetch('/labels/' + id + '/vote', {
+      fetch((document.documentElement.dataset.base || '') + '/labels/' + id + '/vote', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ value: Number(v.getAttribute('data-vote')) }),

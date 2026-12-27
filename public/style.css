@@ -357,3 +357,20 @@ h3.spaced { margin-top: 18px; }
   .tc-plot, .tc-x { margin-left: 52px; }
   .sbars li { grid-template-columns: 100px 1fr 56px; }
 }
+
+/* all-chains root and coin switcher */
+.coin-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-left: 4px; }
+.coin-switch a { padding: 6px 9px; border-radius: 0; font-size: .82rem; font-weight: 600; letter-spacing: .02em; }
+.coin-switch a + a { border-left: 1px solid var(--line); }
+.coin-switch a.on { color: var(--ink); background: var(--accent-soft); }
+.hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; }
+.hub-grid .card { margin-bottom: 0; }
+.hub-title { font-size: 1.15rem; font-weight: 700; color: var(--ink); }
+.hub-card .mini-stats { margin-bottom: 12px; }
+.hub-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.hub-links a { padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: .88rem; }
+.hub-links a:hover { background: var(--accent-soft); text-decoration: none; }
+.hub-hits { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+@media (max-width: 520px) { .hub-grid { grid-template-columns: 1fr; } }
+.hub-card .mini-stats > div { display: flex; flex-direction: column; gap: 2px; }
+.hub-card .mini-stats strong { font-size: 1.05rem; }

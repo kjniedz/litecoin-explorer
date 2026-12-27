@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "litecoin-explorer",
-  "main": "src/index.tsx",
+  "main": "src/worker.tsx",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "account_id": "4443bdbbbe27478e0ab205bc81a954ad",
@@ -9,44 +9,40 @@
   "observability": { "enabled": true },
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
+    // One database per chain. The per-coin app sees the active one as env.DB (see src/worker.tsx).
     {
-      "binding": "DB",
+      "binding": "DB_LTC",
       "database_name": "litecoin-explorer",
-      "database_id": "4d7c1809-1d0a-493d-b643-8816646327b7"
+      "database_id": "4d7c1809-1d0a-493d-b643-8816646327b7",
+      "migrations_dir": "migrations"
+    },
+    {
+      "binding": "DB_DOGE",
+      "database_name": "dogecoin-explorer",
+      "database_id": "6c34ad7b-2883-4776-b871-2343a72ffed5",
+      "migrations_dir": "migrations-doge"
     }
   ],
   "triggers": {
-    // */5: address enrichment + network stats; :07 hourly: rich list refresh
+    // */5: address enrichment + network stats; :07 hourly: rich list refresh (every chain)
     "crons": ["*/5 * * * *", "7 * * * *"]
   },
   "vars": {
-    "CHAIN": "ltc",
-    "SITE_NAME": "Litecoin Explorer",
-    "SITE_URL": "https://litecoin-explorer.kyleniedz99.workers.dev",
-    "SISTER_NAME": "Dogecoin",
-    "SISTER_URL": "https://dogecoin-explorer.kyleniedz99.workers.dev"
+    "HUB_NAME": "Scrypt Explorer",
+    "SITE_NAME": "Scrypt Explorer",
+    "SITE_URL": "https://litecoin-explorer.kyleniedz99.workers.dev"
   },
   "env": {
-    // Same code, Dogecoin data (SoChain v3), its own D1. Deploy: npm run deploy:doge
+    // The old Dogecoin-only Worker: redirects everything to the combined site's /doge/...
     "dogecoin": {
       "name": "dogecoin-explorer",
       "workers_dev": true,
-      "assets": { "directory": "./public", "binding": "ASSETS" },
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "dogecoin-explorer",
-          "database_id": "6c34ad7b-2883-4776-b871-2343a72ffed5",
-          "migrations_dir": "migrations-doge"
-        }
-      ],
-      "triggers": { "crons": ["*/5 * * * *", "7 * * * *"] },
+      "d1_databases": [],
+      "triggers": { "crons": [] },
       "vars": {
-        "CHAIN": "doge",
-        "SITE_NAME": "Dogecoin Explorer",
-        "SITE_URL": "https://dogecoin-explorer.kyleniedz99.workers.dev",
-        "SISTER_NAME": "Litecoin",
-        "SISTER_URL": "https://litecoin-explorer.kyleniedz99.workers.dev"
+        "SITE_URL": "https://litecoin-explorer.kyleniedz99.workers.dev",
+        "REDIRECT_TO": "https://litecoin-explorer.kyleniedz99.workers.dev",
+        "REDIRECT_COIN": "doge"
       }
     }
   }

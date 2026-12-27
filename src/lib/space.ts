@@ -2,12 +2,14 @@
 // Heavy series (some are 500KB+ and take seconds upstream) go through `computed`, which caches the
 // small downsampled result we actually render instead of re-parsing the raw payload every view.
 import { cachedFetch, type Ctx } from './chain';
+import { coinStore } from './ctx';
 
 const BASE = 'https://litecoinspace.org/api';
 
 const j = <T>(path: string, ttl: number, ctx?: Ctx, timeout = 10_000) => cachedFetch(BASE + path, { ttl, ctx, timeout }).then((t) => JSON.parse(t) as T);
 
 let DB: D1Database | null = null;
+const spaceDb = () => coinStore.getStore()?.db ?? DB;
 /** Charts are stored in D1 (kv `chart:*`) so a slow or down upstream still serves the last good copy. */
 export function setSpaceDb(db: D1Database | undefined) {
   DB = db ?? null;
@@ -23,10 +25,11 @@ export async function computed<T>(key: string, ttl: number, ctx: Ctx | undefined
   const hit = await cache.match(req);
   if (hit) return hit.json() as Promise<T>;
   const edge = (v: T) => cache.put(req, new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${Math.min(ttl, 300)}` } }));
-  const row = DB ? await DB.prepare('SELECT v, updated_at FROM kv WHERE k = ?').bind('chart:' + key).first<{ v: string; updated_at: number }>().catch(() => null) : null;
+  const sdb = spaceDb();
+  const row = sdb ? await sdb.prepare('SELECT v, updated_at FROM kv WHERE k = ?').bind('chart:' + key).first<{ v: string; updated_at: number }>().catch(() => null) : null;
   const refresh = async () => {
     const v = await fn();
-    if (DB) await DB.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').bind('chart:' + key, JSON.stringify(v), Math.floor(Date.now() / 1000)).run();
+    if (sdb) await sdb.prepare('INSERT INTO kv (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at').bind('chart:' + key, JSON.stringify(v), Math.floor(Date.now() / 1000)).run();
     await edge(v);
     return v;
   };
@@ -311,8 +314,9 @@ export async function warmCharts(budget = 3): Promise<{ warmed: string[]; failed
     ),
     ...['1y', '1m', '3m', '6m', '2y', '3y', 'all'].map((r) => ({ key: `dom:${r}`, run: (ctx: Ctx) => space.dominance(r, ctx) })),
   ];
-  if (!DB) return { warmed: [], failed: [] };
-  const rows = await DB.prepare("SELECT k, updated_at FROM kv WHERE k LIKE 'chart:%'").all<{ k: string; updated_at: number }>();
+  const sdb = spaceDb();
+  if (!sdb) return { warmed: [], failed: [] };
+  const rows = await sdb.prepare("SELECT k, updated_at FROM kv WHERE k LIKE 'chart:%'").all<{ k: string; updated_at: number }>();
   const age = new Map(rows.results.map((r) => [r.k.slice(6), Date.now() / 1000 - r.updated_at]));
   const warmed: string[] = [], failed: string[] = [];
   // missing first, then the stalest; anything under an hour old is left alone

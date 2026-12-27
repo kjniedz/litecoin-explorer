@@ -1,7 +1,7 @@
-// Per-deployment coin config. One codebase serves several scrypt-family chains; each
-// Worker deployment sets CHAIN (ltc | doge) and gets its own D1. The active coin is a
-// module-level value set from env at the start of every request and scheduled run;
-// it never changes within a deployment, so sharing it across requests is safe.
+// Per-coin config. One Worker serves every scrypt-family chain under /{coin}/...; the active
+// coin for a request or scheduled run comes from the AsyncLocalStorage context (lib/ctx.ts).
+// setCoin() remains as the fallback for single-coin code paths and tests.
+import { coinStore } from './ctx';
 
 const BASE58 = '[1-9A-HJ-NP-Za-km-z]';
 
@@ -81,5 +81,11 @@ let current: Coin = ltc;
 export function setCoin(id: string | undefined) {
   current = id === 'doge' ? doge : ltc;
 }
-/** Active coin for this deployment. */
-export const C = new Proxy({} as Coin, { get: (_t, k) => (current as any)[k] });
+/** Active coin for this request. */
+export const C = new Proxy({} as Coin, { get: (_t, k) => (coinById(coinStore.getStore()?.coin) ?? current as any)[k] });
+
+export type CoinId = keyof typeof COINS;
+export const COIN_IDS = Object.keys(COINS) as CoinId[];
+export function coinById(id: string | undefined): Coin | undefined {
+  return id && id in COINS ? COINS[id as CoinId] : undefined;
+}

@@ -55,6 +55,7 @@ function page(c: C, title: string, body: Child, opts: Partial<PageMeta> = {}, st
     site: c.env.SITE_NAME,
     siteUrl: c.env.SITE_URL,
     sister: c.env.SISTER_URL && c.env.SISTER_NAME ? { name: c.env.SISTER_NAME, url: c.env.SISTER_URL } : null,
+    coins: c.env.COIN_LINKS ?? null,
     ...opts,
   };
   return c.html(<Layout meta={meta}>{body}</Layout>, status as 200);
@@ -1028,10 +1029,11 @@ app.onError((err, c) => {
   return page(c, 'Error', <MessagePage title="Something went wrong" body="The chain data source may be busy. Refresh in a moment." />, { noindex: true }, 502);
 });
 
-export default {
-  fetch: app.fetch,
-  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    useEnv(env);
-    ctx.waitUntil(runScheduled(env, event.cron));
-  },
-} satisfies ExportedHandler<Env>;
+/** The per-coin app. src/worker.tsx mounts it under /{coin} with that coin's env and context. */
+export { app as coinApp, useEnv };
+
+/** Scheduled jobs for one coin (the caller sets the coin context). */
+export function coinScheduled(env: Env, cron: string) {
+  useEnv(env);
+  return runScheduled(env, cron);
+}

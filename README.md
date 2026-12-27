@@ -1,11 +1,14 @@
-# Litecoin Explorer (and Dogecoin Explorer)
+# Scrypt Explorer (Litecoin and Dogecoin)
 
-Rich list, open address label registry, and block explorer for Litecoin and Dogecoin. One codebase (Hono, server-rendered JSX, D1) deployed as two Cloudflare Workers:
+Rich lists, open address label registries and block explorers for the Scrypt chains. One Cloudflare Worker (Hono, server-rendered JSX) serves every chain, each with its own D1 database:
 
-- Litecoin: https://litecoin-explorer.kyleniedz99.workers.dev (`CHAIN=ltc`, default env)
-- Dogecoin: https://dogecoin-explorer.kyleniedz99.workers.dev (`CHAIN=doge`, `--env dogecoin`, its own D1 and `migrations-doge/`)
+- `/`: all-chains home; `/search?q=` finds the right chain for an address, txid, block height or label
+- `/ltc/...`: Litecoin (`DB_LTC`, `migrations/`)
+- `/doge/...`: Dogecoin (`DB_DOGE`, `migrations-doge/`)
 
-Per-coin settings (ticker, address formats, units, supply cap, colours) live in `src/lib/coin.ts`; chain data adapters in `src/lib/chain.ts`.
+Live: https://litecoin-explorer.kyleniedz99.workers.dev (old root Litecoin URLs redirect to `/ltc/...`; the old dogecoin-explorer Worker redirects to `/doge/...`).
+
+`src/worker.tsx` is the entry: it picks the coin from the first path segment, runs the per-coin app (`src/index.tsx`) inside an AsyncLocalStorage coin context (`src/lib/ctx.ts`), and rewrites root-relative links in the HTML to carry the `/{coin}` prefix. Per-coin settings (ticker, address formats, units, supply cap) live in `src/lib/coin.ts`; chain data adapters in `src/lib/chain.ts`. Adding a chain = a `Coin` entry, a `DB_<ID>` binding, and its migrations.
 
 - **Rich list**: top 10,000 addresses by balance. Ranks 1-1,000 refresh hourly; ranks 1,001-10,000 refresh once a day, a few Blockchair pages per cron tick, paged by balance (`q=balance(..X)`) because offset paging repeats and skips addresses that share round balances. Writes are diffed, so a refresh only touches ranks that changed. 24h / 7d / 30d changes from daily snapshots, tx count, last activity, % of supply, concentration and balance-band tables, jump to rank, filters (labelled, unlabelled, moved, dormant, by category) and CSV export.
 - **MWEB (Litecoin only)**: `/mweb` dashboard (coins held in MWEB, 24h peg-ins / peg-outs / kernels, supply chart since activation, 90-day peg chart, MWEB blocks, pending MWEB transactions, where MWEB would rank on the rich list), kernel and output pages, an MWEB section on block pages, and peg-in / HogEx markers on transaction pages. Data comes from litecoinspace.org's `/api/v1/mweb` indexer. A cron indexer stores every peg-in (with the largest funding input address) and peg-out (with its destination) in `mweb_flow`, so address, entity and `/mweb` pages show which public addresses move coins into and out of MWEB. It backfills 30 days from its first run.
@@ -44,19 +47,19 @@ echo 'ADMIN_TOKEN=localdev' > .dev.vars
 npm run db:migrate:local
 npm run dev            # Litecoin on http://localhost:8811
 npm run db:migrate:local:doge
-npm run dev:doge       # Dogecoin on http://localhost:8812 (run one dev server at a time)
+# then http://localhost:8811/ltc and /doge
 ```
 
-Admin: `/admin?token=...`. Manual jobs: `POST /admin/run/{richlist|enrich|stats}?token=...`.
+Admin: `/{coin}/admin?token=...`. Manual jobs: `POST /{coin}/admin/run/{richlist|enrich|stats|deep|mweb|charts}?token=...`.
 
 ## Deploy
 
 ```sh
-npm run db:migrate:remote && npm run deploy                 # Litecoin
-npm run db:migrate:remote:doge && npm run deploy:doge       # Dogecoin
+npm run db:migrate:remote && npm run db:migrate:remote:doge && npm run deploy
+npm run deploy:doge    # only for the old dogecoin-explorer redirect Worker
 ```
 
-Optional secrets (per worker): `ADMIN_TOKEN` (moderation), `SOCHAIN_KEY` (free SoChain key, recommended), `BLOCKCHAIR_KEY` (higher rate limit), `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET` (bot check on label submissions).
+Optional secrets: `ADMIN_TOKEN` (moderation), `SOCHAIN_KEY` (free SoChain key, recommended), `BLOCKCHAIR_KEY` (higher rate limit), `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET` (bot check on label submissions).
 
 Crons: `*/5` refreshes network stats (Dogecoin every 15 min without a SoChain key) and fills tx counts for rich-list addresses the rich list source did not cover; `:07` hourly rebuilds the rich list.
 

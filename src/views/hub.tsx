@@ -1,0 +1,158 @@
+// Root pages that span every chain. Rendered outside any coin context, so nothing here reads
+// the active coin (C); every value carries its coin explicitly.
+import type { Coin } from '../lib/coin';
+import type { NetStats, RichRow } from '../lib/types';
+import { compactLtc, num, pct, usd } from '../lib/format';
+import { Card } from './ui';
+
+export interface HubCoin {
+  coin: Coin;
+  base: string; // /ltc
+  stats: NetStats | null;
+  top: RichRow[];
+  topNames: Map<string, string>;
+  dist: { top10: number; top100: number; n: number } | null;
+  mweb?: number | null;
+}
+
+function short(a: string) {
+  return a.length > 22 ? `${a.slice(0, 10)}…${a.slice(-8)}` : a;
+}
+
+export function HubPage(props: { coins: HubCoin[]; site: string }) {
+  return (
+    <>
+      <section class="hero">
+        <h1>{props.site}</h1>
+        <p class="lead">
+          Rich lists, open address labels and block explorers for the Scrypt chains. Paste any address, transaction id or block into the search box and it finds the right chain.
+        </p>
+      </section>
+      <div class="hub-grid">
+        {props.coins.map((h) => (
+          <HubCard h={h} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function HubCard(props: { h: HubCoin }) {
+  const { h } = props;
+  const s = h.stats;
+  const supply = s?.supply || 0;
+  const links: [string, string][] = [
+    ['/rich-list', 'Rich list'],
+    ['/labels', 'Registry'],
+    ['/blocks', 'Blocks'],
+    ['/mempool', 'Mempool'],
+    ...(h.coin.id === 'ltc' ? ([['/mining', 'Mining'], ['/graphs', 'Graphs'], ['/mweb', 'MWEB']] as [string, string][]) : []),
+    ['/api', 'API'],
+  ];
+  return (
+    <Card
+      cls="hub-card"
+      title={
+        <a href={h.base} class="hub-title">
+          {h.coin.name} <span class="muted">{h.coin.ticker}</span>
+        </a>
+      }
+      right={<a href={h.base}>Open →</a>}
+    >
+      <div class="mini-stats">
+        <div>
+          <span class="muted small">Price</span>
+          <strong>{s?.price_usd ? usd(s.price_usd) : 'unknown'}</strong>
+        </div>
+        <div>
+          <span class="muted small">Height</span>
+          <strong>{s?.height ? <a href={`${h.base}/block/${s.height}`}>{num(s.height)}</a> : 'unknown'}</strong>
+        </div>
+        <div>
+          <span class="muted small">Circulating</span>
+          <strong>{supply ? `${compactLtc(supply)} ${h.coin.ticker}` : 'unknown'}</strong>
+        </div>
+        <div>
+          <span class="muted small">Txs 24h</span>
+          <strong>{s?.tx_24h ? (s.tx_estimated ? '~' : '') + num(s.tx_24h) : 'unknown'}</strong>
+        </div>
+        {h.dist && supply ? (
+          <div>
+            <span class="muted small">Top 100 hold</span>
+            <strong>{pct((h.dist.top100 / supply) * 100, 1)}</strong>
+          </div>
+        ) : null}
+        {h.mweb ? (
+          <div>
+            <span class="muted small">In MWEB</span>
+            <strong>{`${compactLtc(h.mweb)} ${h.coin.ticker}`}</strong>
+          </div>
+        ) : null}
+      </div>
+      {h.top.length ? (
+        <table class="tbl compact">
+          <tbody>
+            {h.top.map((r) => (
+              <tr>
+                <td class="num muted">{r.rank}</td>
+                <td>
+                  <a class={h.topNames.has(r.address) ? '' : 'mono'} href={`${h.base}/address/${r.address}`}>
+                    {h.topNames.get(r.address) ?? short(r.address)}
+                  </a>
+                </td>
+                <td class="num">{`${compactLtc(r.balance)} ${h.coin.ticker}`}</td>
+                <td class="num muted small">{supply ? pct((r.balance / supply) * 100, 2) : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      <div class="hub-links">
+        {links.map(([p, t]) => (
+          <a href={h.base + p}>{t}</a>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+export interface HubHit {
+  coin: Coin;
+  base: string;
+  kind: 'tx' | 'block' | 'labels';
+  href: string;
+  text: string;
+}
+
+/** Shown when a query matches more than one chain (or none). */
+export function HubSearchPage(props: { q: string; hits: HubHit[]; coins: { coin: Coin; base: string }[] }) {
+  const { q, hits } = props;
+  return (
+    <>
+      <h1>Search: {q}</h1>
+      {hits.length ? (
+        <Card title={hits.length > 1 ? 'Found on more than one chain' : 'Result'}>
+          <ul class="hub-hits">
+            {hits.map((h) => (
+              <li>
+                <span class="chip">{h.coin.ticker}</span> <a href={h.href}>{h.text}</a>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : (
+        <Card title="Nothing found">
+          <p>No chain recognised that as an address, transaction or block, and no label matched. Try a chain directly:</p>
+          <ul class="hub-hits">
+            {props.coins.map((c) => (
+              <li>
+                <a href={`${c.base}/search?q=${encodeURIComponent(q)}`}>Search {c.coin.name}</a>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
+}
+
