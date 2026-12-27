@@ -65,6 +65,8 @@ export interface Block {
     totalOutputAmt?: number;
     coinbaseAddress?: string;
     pool?: { id: number; name: string; slug: string };
+    /** Fee rate percentiles of the block's txs (min, 10, 25, 50, 75, 90, max), base units per vB. */
+    feePercentiles?: number[];
   };
 }
 
@@ -114,6 +116,23 @@ export async function cachedFetch(url: string, o: FetchOpts): Promise<string> {
   return text;
 }
 
+/**
+ * USD spot price with cents from public exchange tickers (Coinbase, then Kraken), cached 60s.
+ * Throws when neither answers so callers can fall back to their chain source's own price.
+ */
+export async function spotUsd(ticker: 'LTC' | 'DOGE', ctx?: Ctx): Promise<number> {
+  try {
+    const j = JSON.parse(await cachedFetch(`https://api.coinbase.com/v2/prices/${ticker}-USD/spot`, { ttl: 60, ctx, timeout: 4000 })) as { data?: { amount?: string } };
+    const v = Number(j.data?.amount);
+    if (v > 0) return v;
+  } catch {}
+  const pair = ticker === 'DOGE' ? 'XDGUSD' : 'LTCUSD';
+  const j = JSON.parse(await cachedFetch(`https://api.kraken.com/0/public/Ticker?pair=${pair}`, { ttl: 60, ctx, timeout: 4000 })) as { result?: Record<string, { c?: string[] }> };
+  const v = Number(Object.values(j.result ?? {})[0]?.c?.[0]);
+  if (v > 0) return v;
+  throw new Error(`no spot price for ${ticker}`);
+}
+
 // ---------- Litecoin: litecoinspace.org (Esplora) ----------
 
 const ej = <T>(path: string, ttl: number, ctx?: Ctx) => cachedFetch(BASE + path, { ttl, ctx }).then((t) => JSON.parse(t) as T);
@@ -136,7 +155,8 @@ export const esplora: ChainApi = {
   blocks: (from, ctx) => ej<Block[]>(from === undefined ? '/v1/blocks' : `/v1/blocks/${from}`, from === undefined ? 15 : 600, ctx),
   mempool: (ctx) => ej('/mempool', 15, ctx),
   mempoolRecent: (ctx) => ej<MempoolTx[]>('/mempool/recent', 10, ctx),
-  prices: (ctx) => ej('/v1/prices', 60, ctx),
+  // litecoinspace rounds its price to whole dollars: take a spot price with cents first.
+  prices: (ctx) => spotUsd('LTC', ctx).then((USD) => ({ time: Math.floor(Date.now() / 1000), USD }), () => ej<{ time: number; USD: number }>('/v1/prices', 60, ctx)),
   hashrate: (ctx) => ej('/v1/mining/hashrate/3d', 600, ctx),
   fees: (ctx) => ej<Fees>('/v1/fees/recommended', 30, ctx),
 };
@@ -529,6 +549,137 @@ export const blockchair: ChainApi = {
   },
 };
 
+// ---------- Dogecoin: Nintondo Esplora (primary) ----------
+
+const NIN = 'https://doge-mainnet-api.nintondo.io';
+const nj = <T>(path: string, ttl: number, ctx?: Ctx) => cachedFetch(NIN + path, { ttl, ctx, timeout: 6000 }).then((t) => JSON.parse(t) as T);
+const nt = (path: string, ttl: number, ctx?: Ctx) => cachedFetch(NIN + path, { ttl, ctx, text: true, timeout: 6000 });
+
+/** Dogecoin block subsidy in koinu, or null for the random-reward era (blocks 1 to 144,999). */
+export function dogeSubsidy(height: number): number | null {
+  if (height >= 600_000) return 10_000 * 1e8;
+  if (height < 145_000) return null;
+  // Fixed from 145,000: 250,000 DOGE, halving every 100,000 blocks from 200,000 until 600,000.
+  return Math.floor(250_000 / 2 ** Math.max(0, Math.floor((height - 100_000) / 100_000))) * 1e8;
+}
+
+interface NinBlock {
+  id: string;
+  height: number;
+  version: number;
+  timestamp: number;
+  tx_count: number;
+  size: number;
+  weight: number;
+  merkle_root: string;
+  previousblockhash: string;
+  mediantime: number;
+  nonce: number;
+  bits: number;
+  difficulty: number;
+  total_value?: number;
+  total_fees?: number;
+  fee_percentile?: number[];
+}
+function mapNinBlock(b: NinBlock): Block {
+  const sub = dogeSubsidy(b.height);
+  return {
+    id: b.id,
+    height: b.height,
+    version: b.version,
+    timestamp: b.timestamp,
+    tx_count: b.tx_count,
+    size: b.size,
+    weight: b.weight,
+    merkle_root: b.merkle_root,
+    previousblockhash: b.previousblockhash,
+    mediantime: b.mediantime,
+    nonce: b.nonce,
+    bits: b.bits,
+    difficulty: b.difficulty,
+    extras: {
+      reward: sub === null ? undefined : sub + (b.total_fees ?? 0),
+      totalFees: b.total_fees,
+      // Percentiles cover the block's fee-paying txs; a coinbase-only block has none.
+      medianFee: b.tx_count > 1 && b.fee_percentile ? Math.round(b.fee_percentile[3]) : undefined,
+      totalOutputAmt: b.total_value,
+      feePercentiles: b.tx_count > 1 ? b.fee_percentile : undefined,
+    },
+  };
+}
+
+/** Recent Dogecoin blocks (newest first, about 20) from Nintondo, for fee estimates and charts. */
+export async function dogeRecentBlocks(ctx?: Ctx): Promise<Block[]> {
+  const first = await nj<NinBlock[]>('/blocks', 30, ctx);
+  const tip = first[0]?.height ?? 0;
+  const second = tip > 10 ? await nj<NinBlock[]>(`/blocks/${tip - first.length}`, 600, ctx).catch(() => [] as NinBlock[]) : [];
+  return [...first, ...second].map(mapNinBlock);
+}
+
+/**
+ * Fee tiers from what recent blocks actually paid. Two populations share Dogecoin blocks: bulk
+ * senders at about 1,000 koinu/vB (0.01 DOGE per kB) and ordinary wallets at tens of thousands, and
+ * blocks are rarely full, so both confirm. Low, Economy and High are percentiles of every recent
+ * fee-paying tx (each block's percentile points weighted by its tx count); Standard is the median
+ * of each block's own median, what the middle tx of a typical block paid, so a few bulk blocks with
+ * a thousand txs each do not set the "normal" rate.
+ */
+export function feesFromBlocks(blocks: Block[]): Fees | null {
+  const bs = blocks.filter((b) => b.extras?.feePercentiles && b.extras.feePercentiles.length >= 7 && b.tx_count > 1);
+  if (bs.length < 3) return null;
+  const pts: [number, number][] = [];
+  for (const b of bs) for (const i of [1, 2, 3, 4, 5]) pts.push([b.extras!.feePercentiles![i], (b.tx_count - 1) / 5]);
+  pts.sort((x, y) => x[0] - y[0]);
+  const total = pts.reduce((s, p) => s + p[1], 0);
+  const q = (f: number) => {
+    let acc = 0;
+    for (const [v, w] of pts) if ((acc += w) >= f * total) return v;
+    return pts[pts.length - 1][0];
+  };
+  const meds = bs.map((b) => b.extras!.feePercentiles![3]).sort((x, y) => x - y);
+  const vals = [q(0.1), q(0.5), meds[Math.floor(meds.length / 2)], q(0.9)].map((v) => Math.max(1, Math.round(v))).sort((x, y) => x - y);
+  return { economyFee: vals[0], hourFee: vals[1], halfHourFee: vals[2], fastestFee: vals[3] };
+}
+
+export const nintondo: ChainApi = {
+  blockPageSize: 25,
+  tipHeight: (ctx) => nt('/blocks/tip/height', 15, ctx).then(Number),
+  address: (a, ctx) => nj<AddressStats>(`/address/${a}`, 20, ctx),
+  addressTxs: async (a, cursor, ctx) => {
+    // Older links page by number (SoChain, Blockchair): let the fallback answer those.
+    if (cursor && !/^[0-9a-f]{64}$/.test(cursor)) throw new Error('numeric cursor');
+    const txs = cursor ? await nj<Tx[]>(`/address/${a}/txs/chain/${cursor}`, 300, ctx) : await nj<Tx[]>(`/address/${a}/txs`, 20, ctx);
+    const conf = txs.filter((t) => t.status.confirmed);
+    return { txs, next: conf.length >= 25 ? conf[conf.length - 1].txid : null };
+  },
+  tx: (id, ctx) => nj<Tx>(`/tx/${id}`, 30, ctx),
+  block: async (id, ctx) => mapNinBlock(await nj<NinBlock>(`/block/${/^\d+$/.test(id) ? await nintondo.blockHash(Number(id), ctx) : id}`, 600, ctx)),
+  blockHash: (height, ctx) => nt(`/block-height/${height}`, 600, ctx),
+  blockTxs: (hash, start, ctx) => nj<Tx[]>(`/block/${hash}/txs/${start}`, 3600, ctx),
+  blocks: async (from, ctx) => (await nj<NinBlock[]>(from === undefined ? '/blocks' : `/blocks/${from}`, from === undefined ? 15 : 600, ctx)).map(mapNinBlock),
+  mempool: (ctx) => nj<{ count: number; vsize: number; total_fee: number }>('/mempool', 15, ctx).then((m) => ({ count: m.count, vsize: m.vsize, total_fee: m.total_fee })),
+  mempoolRecent: (ctx) => nj<MempoolTx[]>('/mempool/recent', 10, ctx),
+  prices: async (ctx) => ({ time: Math.floor(Date.now() / 1000), USD: await spotUsd('DOGE', ctx) }),
+  hashrate: async () => {
+    throw new Error('nintondo has no hashrate');
+  },
+  fees: async (ctx) => {
+    const f = feesFromBlocks(await dogeRecentBlocks(ctx));
+    if (!f) throw new Error('not enough recent fee data');
+    return f;
+  },
+};
+
+/** Broadcast a raw transaction. Litecoin: litecoinspace.org. Dogecoin: Nintondo. Returns the txid or the node's error text. */
+export async function broadcastTx(coin: 'ltc' | 'doge', hex: string): Promise<{ ok: true; txid: string } | { ok: false; error: string }> {
+  const url = coin === 'ltc' ? 'https://litecoinspace.org/api/tx' : `${NIN}/tx`;
+  const r = await fetch(url, { method: 'POST', body: hex, headers: { 'content-type': 'text/plain', 'user-agent': 'scryptscan/1.0' }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  if (!r) return { ok: false, error: 'The network relay did not answer.' };
+  const text = (await r.text()).trim();
+  if (r.ok && /^[0-9a-f]{64}$/.test(text)) return { ok: true, txid: text };
+  return { ok: false, error: text.slice(0, 300) || `HTTP ${r.status}` };
+}
+
 /** Try `a`, fall back to `b` on upstream errors (not on NotFound). */
 function withFallback(a: ChainApi, b: ChainApi): ChainApi {
   const out = { blockPageSize: a.blockPageSize } as ChainApi;
@@ -548,6 +699,16 @@ function withFallback(a: ChainApi, b: ChainApi): ChainApi {
 }
 const dogeSoFirst = withFallback(sochain, blockchair);
 const dogeBcFirst = withFallback(blockchair, sochain);
+/**
+ * Dogecoin default: Nintondo's Esplora first (one fast call per page, full prevouts), then SoChain or
+ * Blockchair. Hashrate stays on SoChain / Blockchair (24h averages); prices try exchange tickers first.
+ */
+function dogeNinFirst(base: ChainApi): ChainApi {
+  const n = withFallback(nintondo, base);
+  return { ...n, blockPageSize: nintondo.blockPageSize, hashrate: base.hashrate, prices: (ctx) => nintondo.prices(ctx).catch(() => base.prices(ctx)) };
+}
+const dogeNinSo = dogeNinFirst(dogeSoFirst);
+const dogeNinBc = dogeNinFirst(dogeBcFirst);
 
 // ---------- our own nodes (Blockbook) ----------
 
@@ -578,7 +739,7 @@ export function setBlockbooks(urls: Record<string, string | undefined>, headers:
 /** Active chain API for the current coin: our node first when configured, then third parties. */
 export const chain: ChainApi = new Proxy({} as ChainApi, {
   // With a SoChain key, SoChain first (its quota is then ours alone); otherwise Blockchair first.
-  get: (_t, k) => ((own[C.id] ?? (C.id === 'doge' ? (soKey ? dogeSoFirst : dogeBcFirst) : esplora)) as any)[k],
+  get: (_t, k) => ((own[C.id] ?? (C.id === 'doge' ? (soKey ? dogeNinSo : dogeNinBc) : esplora)) as any)[k],
 });
 
 /** Net effect of a tx on one address, in litoshis. */
