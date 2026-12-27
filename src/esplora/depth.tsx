@@ -290,6 +290,13 @@ function DistCards(props: { c: ChainConf; dist: DistV }) {
   );
 }
 
+/** Readable names for the data layer's rich list source keys. */
+const SOURCE_NAMES: Record<string, string> = {
+  'dingo-explorer': 'the Dingocoin Explorer',
+  backfill: 'our full-history index',
+  'backfill-partial': 'our full-history index (partial, still syncing)',
+};
+
 export function RichTableX(props: { c: ChainConf; rows: RichRowV[]; supply: number | null }) {
   const top = props.rows[0]?.balance || 1;
   return (
@@ -356,7 +363,7 @@ export function RichListPage(props: {
                 <>
                   {' '}
                   Updated <Time ts={props.updated ?? props.meta!.at} />
-                  {props.meta?.source ? <> from {props.meta.source}</> : null}.
+                  {props.meta?.source && SOURCE_NAMES[props.meta.source] ? <> from {SOURCE_NAMES[props.meta.source]}</> : null}.
                 </>
               ) : null}{' '}
               <a href="/rich-list.csv">Download CSV</a>

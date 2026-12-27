@@ -803,3 +803,9 @@ a.st:hover { text-decoration: none; border-color: var(--accent-2); }
 /* mined cubes: accent deepening toward the bottom keeps white text readable on light accents */
 .cube.mined { background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #000)); }
 .st-v .amt { white-space: normal; overflow-wrap: anywhere; }
+
+/* Integration fixes: phone chart axis keeps three labels so long dates never collide; rank badge
+   uses dark text on the bright dark-mode accents, matching the filled buttons above. */
+@media (max-width: 520px) { .tc-x span:nth-child(2), .tc-x span:nth-child(4) { display: none; } }
+:root[data-theme='dark'] .x-rank, :root[data-theme='dark'] a.x-rank:hover { color: #0b1220; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .x-rank, :root:not([data-theme='light']) a.x-rank:hover { color: #0b1220; } }

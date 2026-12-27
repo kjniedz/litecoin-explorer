@@ -39,7 +39,11 @@ export interface RootEnv extends Omit<Env, 'DB'> {
 }
 
 /** Files in public/, served at the root for every coin. */
-const ASSETS = new Set(['style.css', 'app.js', 'favicon.svg', 'favicon-doge.svg', 'logo.svg', 'og.png', 'og-ltc.png', 'og-doge.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'site.webmanifest', 'opensearch.xml']);
+const ASSET_IDS = ['ltc', 'doge', 'bells', 'pep', 'dingo', 'litvm'];
+const ASSETS = new Set([
+  ...['style.css', 'app.js', 'favicon.svg', 'logo.svg', 'og.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'site.webmanifest', 'opensearch.xml'],
+  ...ASSET_IDS.flatMap((id) => [`favicon-${id}.svg`, `og-${id}.png`, `apple-touch-icon-${id}.png`, `icon-${id}-192.png`, `icon-${id}-512.png`, `site-${id}.webmanifest`]),
+]);
 
 const root = (env: RootEnv) => env.SITE_URL.replace(/\/$/, '');
 const dbFor = (env: RootEnv, id: CoinId): D1Database => (env as unknown as Record<string, D1Database>)[`DB_${id.toUpperCase()}`];
