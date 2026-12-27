@@ -17,6 +17,14 @@ Live: https://litecoin-explorer.kyleniedz99.workers.dev (old root Litecoin URLs 
 - **Registry**: anyone can add a label to any address, vote labels up or down, or suggest a correction. Labels at score -3 or lower are hidden. An admin can verify, hide or delete. Entities group addresses of one owner. Labels are CC0 and available over the API.
 - **Explorer**: address pages (balance chart rebuilt from history, paginated txs with net change, received/sent filter, labels on every counterparty), transactions (inputs and outputs with labels, fee rate, RBF, OP_RETURN text, MWEB hints), blocks, mempool, search by address / txid / block / label.
 
+## Own infrastructure (in progress)
+
+The goal is to stop depending on third-party APIs. Three parts, all in this repo:
+
+- `server/`: provisioning kit for one dedicated server: full nodes plus Trezor Blockbook per coin, a Cloudflare Tunnel protected by Access (no public ports), health checks, optional mempool.space backend for Litecoin. Runbook in `server/README.md`.
+- `indexer/`: our own rich-list indexer. Builds a full address-balance table per coin from Blockbook into Postgres (reorg-safe, resumable), with rank, distribution, dormancy and daily snapshots over a small HTTP API. `cd indexer && npm test` (19 tests against a throwaway Postgres and a mock Blockbook).
+- Worker switches, all off until the server is synced: `BLOCKBOOK_LTC` / `BLOCKBOOK_DOGE` (addresses, txs and blocks from our nodes, third parties as fallback), `INDEXER_URL` + `INDEXER_TOKEN` secret (rich list from our indexer, full 10,000 ranks hourly), `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` secrets (tunnel service token).
+
 ## Data sources
 
 | What | Litecoin | Dogecoin |
