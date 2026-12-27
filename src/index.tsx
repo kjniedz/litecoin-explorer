@@ -19,7 +19,7 @@ import { BlockFeesSection, BroadcastPage, GRAPHS, graphBody, GraphsPage, MiningP
 import { allLabelsForAddress, clientHash, labelsFor, myVotes, rateLimit, submitLabel, verifyTurnstile, vote, HIDE_SCORE } from './lib/labels';
 import { day, LITOSHI } from './lib/format';
 import { Layout, type PageMeta } from './views/layout';
-import { LIMITS } from './lib/billing';
+import { LIMITS, limitsFor } from './lib/billing';
 import { SITES, type SiteId } from './lib/sites';
 import { SiteAbout } from './views/soon';
 import { whaleRoutes } from './whales-routes';
@@ -891,7 +891,7 @@ app.post('/admin/run/:job', async (c) => {
 const api = new Hono<AppEnv>();
 api.use('*', cors());
 
-const caps = (c: { env: Env }) => (c.env.API_PLAN === 'pro' ? LIMITS.pro : LIMITS.free);
+const caps = (c: { env: Env }) => limitsFor(c.env.API_PLAN);
 
 api.get('/rich-list', async (c) => {
   const limit = Math.min(caps(c).rows, Math.max(1, Number(c.req.query('limit')) || 100));

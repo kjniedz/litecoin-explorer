@@ -4,7 +4,7 @@ import type { Context, Hono } from 'hono';
 import type { Child } from 'hono/jsx';
 import type { AppEnv } from './lib/types';
 import { C as COIN } from './lib/coin';
-import { LIMITS } from './lib/billing';
+import { limitsFor } from './lib/billing';
 import { labelsFor } from './lib/labels';
 import { kvGet } from './lib/kv';
 import { LITOSHI, slugify } from './lib/format';
@@ -107,7 +107,7 @@ export function whaleRoutes(app: Hono<AppEnv>, api: Hono<AppEnv>, page: PageFn) 
 
   api.get('/whales', async (c) => {
     const f = filters(c as unknown as C);
-    const cap = c.env.API_PLAN === 'pro' ? LIMITS.pro.rows : LIMITS.free.rows;
+    const cap = limitsFor(c.env.API_PLAN).rows;
     const limit = Math.min(cap, Math.max(1, Number(c.req.query('limit')) || 50));
     const offset = Math.min(10_000, Math.max(0, Number(c.req.query('offset')) || 0));
     const beforeQ = Number(c.req.query('before'));
