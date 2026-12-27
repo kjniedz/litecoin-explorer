@@ -142,26 +142,48 @@ async function prices(ctx?: Ctx): Promise<Record<string, number>> {
 const PAPRIKA: Record<string, string> = {
   litecoin: 'ltc-litecoin',
   dogecoin: 'doge-dogecoin',
-  bellscoin: 'bel-bellscoin',
-  'pepecoin-network': 'pepenet-pepecoin',
-  dingocoin: 'dingo-dingocoin',
-  luckycoin: 'lky-luckycoin',
-  junkcoin: 'jkc-junkcoin',
-  shibacoin: 'shic-shibacoin',
-  trumpow: 'trmp-trumpow',
-  craftcoin: 'crc-craftcoin',
 };
 
+/** NonKYC tickers (one keyless call): where most small aux coins trade. */
+const NONKYC: Record<string, string> = {
+  bellscoin: 'BELLS_USDT',
+  'pepecoin-network': 'PEP_USDT',
+  luckycoin: 'LKY_USDT',
+  junkcoin: 'JKC_USDT',
+  shibacoin: 'SHIC_USDT',
+  trumpow: 'TRMP_USDT',
+  craftcoin: 'CRC_USDT',
+};
+
+/**
+ * Prices: CoinGecko first; it throttles Cloudflare's shared egress IPs, so fill the gaps from the
+ * NonKYC ticker list, CoinPaprika (free tier covers the large caps only) and the Dingocoin explorer.
+ */
 async function pricesWithFallback(ctx?: Ctx): Promise<Record<string, number>> {
   const out = await prices(ctx).catch(() => ({}) as Record<string, number>);
-  const missing = AUX.map((c) => c.gecko).filter((g) => out[g] == null && PAPRIKA[g]);
-  await Promise.all(
-    missing.map(async (g) => {
-      const t = await getJson<{ quotes?: { USD?: { price?: number } } }>(`https://api.coinpaprika.com/v1/tickers/${PAPRIKA[g]}?quotes=USD`, 1800, ctx).catch(() => null);
-      const px = t?.quotes?.USD?.price;
-      if (typeof px === 'number' && px > 0) out[g] = px;
-    }),
-  );
+  const need = () => AUX.map((c) => c.gecko).filter((g) => out[g] == null);
+  if (need().some((g) => NONKYC[g])) {
+    const list = await getJson<{ ticker_id: string; last_price: string }[]>('https://api.nonkyc.io/api/v2/tickers', 600, ctx).catch((e) => {
+      console.error('nonkyc', String(e));
+      return [];
+    });
+    const by = new Map(list.map((t) => [t.ticker_id, Number(t.last_price)]));
+    for (const g of need()) {
+      const px = NONKYC[g] ? by.get(NONKYC[g]) : undefined;
+      if (px && Number.isFinite(px) && px > 0) out[g] = px;
+    }
+  }
+  if (out.dingocoin == null) {
+    const d = await getJson<{ data?: { priceUsd?: string } }>('https://explorer.dingocoin.com/api/stats', 600, ctx).catch(() => null);
+    const px = Number(d?.data?.priceUsd);
+    if (px > 0) out.dingocoin = px;
+  }
+  // One at a time: CoinPaprika throttles bursts from shared IPs.
+  for (const g of need().filter((g) => PAPRIKA[g])) {
+    const t = await getJson<{ quotes?: { USD?: { price?: number } } }>(`https://api.coinpaprika.com/v1/tickers/${PAPRIKA[g]}?quotes=USD`, 1800, ctx).catch(() => null);
+    const px = t?.quotes?.USD?.price;
+    if (typeof px === 'number' && px > 0) out[g] = px;
+  }
   return out;
 }
 
