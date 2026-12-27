@@ -122,6 +122,8 @@ function Footer(props: { meta: PageMeta }) {
       'Litecoin',
       [
         ['/ltc/rich-list', 'Rich list'],
+        ['/ltc/whales', 'Whale alert'],
+        ['/ltc/flows', 'Exchange flows'],
         ['/ltc/blocks', 'Blocks'],
         ['/ltc/mempool', 'Mempool and fees'],
         ['/ltc/mining', 'Mining'],
@@ -134,6 +136,7 @@ function Footer(props: { meta: PageMeta }) {
       'Dogecoin',
       [
         ['/doge/rich-list', 'Rich list'],
+        ['/doge/whales', 'Whale alert'],
         ['/doge/blocks', 'Blocks'],
         ['/doge/mempool', 'Mempool'],
         ['/doge/labels', 'Address labels'],
@@ -227,11 +230,13 @@ export function Layout(props: { meta: PageMeta; children: Child }) {
   if (meta.hub) return <HubLayout meta={meta}>{props.children}</HubLayout>;
   const nav: [string, string][] = [
     ['/rich-list', 'Rich List'],
+    ['/whales', 'Whales'],
     ['/blocks', 'Blocks'],
     ['/mempool', 'Mempool'],
     ['/labels', 'Labels'],
   ];
   const more: [string, string, boolean?][] = [
+    ['/flows', 'Exchange flows'],
     ...(C.id === 'ltc'
       ? ([
           ['/mining', 'Mining'],
