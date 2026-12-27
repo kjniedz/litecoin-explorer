@@ -17,6 +17,8 @@ import { Layout, type PageMeta } from './views/layout';
 import { HubPage, HubSearchPage, McpPage, type HubCoin, type HubHit } from './views/hub';
 import { handleMcp, toolList, type ApiCall, type McpContext } from './mcp';
 import { clientHash, rateLimit } from './lib/labels';
+import { checkInvoice, claimInvoice, createInvoice, gate, getInvoice, keyFrom, LIMITS, lookupKey, mintKey, sweepInvoices, type BillingEnv, type PayCoin } from './lib/billing';
+import { AboutPage, DevelopersPage, FAQ, InvoicePage, PricingPage } from './views/site';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
@@ -28,7 +30,7 @@ export interface RootEnv extends Omit<Env, 'DB'> {
 }
 
 /** Files in public/, served at the root for every coin. */
-const ASSETS = new Set(['style.css', 'app.js', 'favicon.svg', 'favicon-doge.svg']);
+const ASSETS = new Set(['style.css', 'app.js', 'favicon.svg', 'favicon-doge.svg', 'logo.svg', 'og.png', 'og-ltc.png', 'og-doge.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'site.webmanifest', 'opensearch.xml']);
 
 const root = (env: RootEnv) => env.SITE_URL.replace(/\/$/, '');
 const dbFor = (env: RootEnv, id: CoinId): D1Database => (env as unknown as Record<string, D1Database>)[`DB_${id.toUpperCase()}`];
@@ -38,13 +40,16 @@ function coinLinks(env: RootEnv, on?: CoinId) {
   return COIN_IDS.map((id) => ({ id, name: COINS[id].name, url: `/${id}`, on: id === on }));
 }
 
-function coinEnv(env: RootEnv, id: CoinId): Env {
+function coinEnv(env: RootEnv, id: CoinId, plan: 'free' | 'pro' = 'free'): Env {
   return {
     ...(env as unknown as Env),
     DB: dbFor(env, id),
     CHAIN: id,
     SITE_NAME: `${COINS[id].name} Explorer`,
     SITE_URL: `${root(env)}/${id}`,
+    ROOT_URL: root(env),
+    HUB_NAME: hubName(env),
+    API_PLAN: plan,
     SISTER_URL: undefined,
     SISTER_NAME: undefined,
     COIN_LINKS: coinLinks(env, id),
@@ -52,8 +57,8 @@ function coinEnv(env: RootEnv, id: CoinId): Env {
 }
 
 /** Run fn as coin `id`: AsyncLocalStorage context plus the legacy module setters. */
-function asCoin<T>(env: RootEnv, id: CoinId, fn: (e: Env) => T): T {
-  const e = coinEnv(env, id);
+function asCoin<T>(env: RootEnv, id: CoinId, fn: (e: Env) => T, plan: 'free' | 'pro' = 'free'): T {
+  const e = coinEnv(env, id, plan);
   return runAs({ coin: id, db: e.DB }, () => {
     useEnv(e);
     return fn(e);
@@ -99,15 +104,28 @@ async function coinFetch(id: CoinId, req: Request, env: RootEnv, ctx: ExecutionC
   const url = new URL(req.url);
   const prefix = `/${id}`;
   url.pathname = url.pathname.slice(prefix.length) || '/';
+  // JSON API: key check and rate limit before the coin app sees the request.
+  let plan: 'free' | 'pro' = 'free';
+  let extra: Record<string, string> = {};
+  if (url.pathname.startsWith('/api/v1/')) {
+    const g = await gate(req, env.DB_LTC, { free: env.RL_FREE, pro: env.RL_PRO }, root(env));
+    if (g.res) return g.res;
+    plan = g.plan;
+    extra = g.headers;
+  }
   const inner = new Request(url.toString(), req);
-  const res = await asCoin(env, id, (e) => coinApp.fetch(inner, e, ctx));
+  let res = await asCoin(env, id, (e) => coinApp.fetch(inner, e, ctx), plan);
+  if (Object.keys(extra).length) {
+    res = new Response(res.body, res);
+    for (const [k, v] of Object.entries(extra)) res.headers.set(k, v);
+  }
   return rewrite(res, prefix);
 }
 
 // ---------- all-chains pages ----------
 
 function hubPage(env: RootEnv, path: string, title: string, body: Child, opts: Partial<PageMeta> = {}, status = 200): Response {
-  const meta: PageMeta = { title, path, site: hubName(env), siteUrl: root(env), hub: true, coins: coinLinks(env), ...opts };
+  const meta: PageMeta = { title, path, site: hubName(env), brand: hubName(env), siteUrl: root(env), rootUrl: root(env), hub: true, coins: coinLinks(env), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, ...opts };
   const html = '<!doctype html>' + String(<Layout meta={meta}>{body}</Layout>);
   return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
@@ -185,7 +203,7 @@ async function hubSearch(env: RootEnv, q: string, ctx: ExecutionContext): Promis
 
 function mcpContext(env: RootEnv, ctx: ExecutionContext): McpContext {
   const api: ApiCall = async (coin, path) => {
-    const res = await asCoin(env, coin, (e) => coinApp.fetch(new Request(`https://internal/api/v1${path}`), e, ctx));
+    const res = await asCoin(env, coin, (e) => coinApp.fetch(new Request(`https://internal/api/v1${path}`), e, ctx), 'pro');
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   return { site: root(env), api };
@@ -199,7 +217,12 @@ async function mcpFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
     return hubPage(env, '/mcp', 'MCP server', <McpPage url={`${root(env)}/mcp`} tools={tools} />, { description: 'Free read-only MCP server for Litecoin and Dogecoin rich lists, labels and explorer data.' });
   }
   const ltc = coinEnv(env, 'ltc');
-  return handleMcp(req, m, async () => rateLimit(ltc.DB, `mcp:${await clientHash(req, ltc)}`, 120, 60));
+  const key = keyFrom(req);
+  const k = key && key !== 'invalid' ? await lookupKey(env.DB_LTC, key) : null;
+  if (k && k.expires_at > Date.now() / 1000) {
+    return handleMcp(req, m, async () => (env.RL_PRO ? (await env.RL_PRO.limit({ key: `mcp:${k.id}` })).success : true));
+  }
+  return handleMcp(req, m, async () => rateLimit(ltc.DB, `mcp:${await clientHash(req, ltc)}`, LIMITS.free.mcpPerMin, 60));
 }
 
 async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response | null> {
@@ -208,16 +231,123 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   if (p === '/mcp' || p === '/mcp/') return mcpFetch(req, env, ctx);
   if (p === '/') {
     const coins = await Promise.all(COIN_IDS.map((id) => hubCoin(env, id, ctx)));
-    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} />);
+    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} />, { jsonld: ORG_LD(env), title: 'Litecoin and Dogecoin Rich List, Labels and Explorer' });
   }
   if (p === '/search') return hubSearch(env, (url.searchParams.get('q') ?? '').trim(), ctx);
+  const site = await siteFetch(req, env, ctx, p);
+  if (site) return site;
   if (p === '/robots.txt') {
     const maps = COIN_IDS.map((id) => `Sitemap: ${root(env)}/${id}/sitemap.xml`).join('\n');
-    return new Response(`User-agent: *\nAllow: /\nDisallow: /search\n${COIN_IDS.map((id) => `Disallow: /${id}/admin\nDisallow: /${id}/search`).join('\n')}\n${maps}\n`, { headers: { 'content-type': 'text/plain' } });
+    return new Response(`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /pay/\nDisallow: /pricing/checkout\nDisallow: /admin/\nDisallow: /api/key\nSitemap: ${root(env)}/sitemap-site.xml\n${COIN_IDS.map((id) => `Disallow: /${id}/admin\nDisallow: /${id}/search`).join('\n')}\n${maps}\n`, { headers: { 'content-type': 'text/plain' } });
+  }
+  if (p === '/sitemap-site.xml') {
+    const urls = ['/', '/about', '/developers', '/pricing', '/mcp'].map((u) => `<url><loc>${root(env)}${u}</loc></url>`).join('');
+    return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
   }
   if (p === '/sitemap.xml') {
-    const items = COIN_IDS.map((id) => `<sitemap><loc>${root(env)}/${id}/sitemap.xml</loc></sitemap>`).join('');
+    const items = [`${root(env)}/sitemap-site.xml`, ...COIN_IDS.map((id) => `${root(env)}/${id}/sitemap.xml`)].map((u) => `<sitemap><loc>${u}</loc></sitemap>`).join('');
     return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${items}</sitemapindex>`, { headers: { 'content-type': 'application/xml' } });
+  }
+  return null;
+}
+
+// ---------- site pages and API Pro ----------
+
+function billing(env: RootEnv, ctx: ExecutionContext): BillingEnv {
+  return {
+    db: env.DB_LTC,
+    pay: { ltc: env.PAY_LTC, doge: env.PAY_DOGE },
+    run: (coin, fn) =>
+      asCoin(env, coin, () =>
+        fn({
+          price: () => chain.prices(ctx).then((p) => p.USD),
+          addressTxs: (a) => chain.addressTxs(a, undefined, ctx).then((p) => p.txs),
+          tx: (id) => chain.tx(id, ctx),
+        }),
+      ),
+  };
+}
+
+const ORG_LD = (env: RootEnv) => [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: hubName(env),
+    url: root(env) + '/',
+    potentialAction: { '@type': 'SearchAction', target: { '@type': 'EntryPoint', urlTemplate: `${root(env)}/search?q={search_term_string}` }, 'query-input': 'required name=search_term_string' },
+  },
+  { '@context': 'https://schema.org', '@type': 'Organization', name: hubName(env), url: root(env) + '/', logo: `${root(env)}/icon-512.png`, sameAs: ['https://github.com/kjniedz/litecoin-explorer'] },
+];
+
+async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: string): Promise<Response | null> {
+  const donate = { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE };
+  if (p === '/about') {
+    const faq = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) };
+    return hubPage(env, p, 'About', <AboutPage donate={donate} />, {
+      description: 'ScryptScan is a free explorer for Litecoin and Dogecoin: rich lists, an open address label registry, live blocks, a free API and an MCP server.',
+      jsonld: [faq],
+      crumbs: [['Home', '/'], ['About', '/about']],
+    });
+  }
+  if (p === '/developers') {
+    return hubPage(env, p, 'Developers: Litecoin and Dogecoin API', <DevelopersPage root={root(env)} />, {
+      description: 'Free JSON API and MCP server for Litecoin and Dogecoin rich lists, address labels, transactions, blocks, fees and MWEB.',
+      crumbs: [['Home', '/'], ['Developers', '/developers']],
+    });
+  }
+  if (p === '/pricing' && req.method === 'GET') {
+    return hubPage(env, p, 'API Pro pricing', <PricingPage pay={{ ltc: env.PAY_LTC, doge: env.PAY_DOGE }} />, {
+      description: 'API Pro for the ScryptScan Litecoin and Dogecoin API: higher rate limits and bigger pages, paid in LTC or DOGE with no account.',
+      crumbs: [['Home', '/'], ['Developers', '/developers'], ['API Pro', '/pricing']],
+    });
+  }
+  if (p === '/pricing/checkout' && req.method === 'POST') {
+    const f = await req.formData();
+    const coin = String(f.get('coin') ?? '') as PayCoin;
+    const err = (e: string) => hubPage(env, '/pricing', 'API Pro pricing', <PricingPage pay={{ ltc: env.PAY_LTC, doge: env.PAY_DOGE }} error={e} />, { noindex: true }, 400);
+    if (coin !== 'ltc' && coin !== 'doge') return err('Pick a coin.');
+    const who = await clientHash(req, coinEnv(env, 'ltc'));
+    if (!(await rateLimit(env.DB_LTC, `inv:${who}`, 10, 3600))) return err('Too many invoices from your connection. Try again in an hour.');
+    const key = String(f.get('key') ?? '').trim() || null;
+    const r = await createInvoice(billing(env, ctx), coin, Number(f.get('months')), key);
+    if (r.error) return err(r.error);
+    return new Response(null, { status: 303, headers: { location: `/pay/${r.id}` } });
+  }
+  const pay = p.match(/^\/pay\/([0-9a-f]{32})(\/status|\/claim)?$/);
+  if (pay) {
+    const b = billing(env, ctx);
+    let inv = await getInvoice(env.DB_LTC, pay[1]);
+    if (!inv) return hubPage(env, p, 'Invoice not found', <div class="narrow center"><h1>Invoice not found</h1><p><a href="/pricing">API Pro</a></p></div>, { noindex: true }, 404);
+    if (pay[2] === '/status') {
+      inv = await checkInvoice(b, inv);
+      return Response.json({ status: inv.status, seen: !!inv.seen_txid }, { headers: { 'cache-control': 'no-store' } });
+    }
+    let error: string | undefined;
+    if (pay[2] === '/claim' && req.method === 'POST') {
+      const f = await req.formData();
+      const r = await claimInvoice(b, inv, String(f.get('txid') ?? '').trim().toLowerCase());
+      inv = r.inv;
+      error = r.error;
+      if (!error) return new Response(null, { status: 303, headers: { location: `/pay/${inv.id}` } });
+    } else inv = await checkInvoice(b, inv).catch(() => inv!);
+    const res = hubPage(env, `/pay/${inv.id}`, 'Invoice', <InvoicePage inv={inv} error={error} root={root(env)} />, { noindex: true });
+    res.headers.set('cache-control', 'no-store');
+    res.headers.set('referrer-policy', 'no-referrer');
+    return res;
+  }
+  if (p === '/api/key') {
+    const key = keyFrom(req);
+    if (!key) return Response.json({ plan: 'free', limits: LIMITS.free }, { headers: { 'access-control-allow-origin': '*' } });
+    const k = key === 'invalid' ? null : await lookupKey(env.DB_LTC, key);
+    if (!k) return Response.json({ error: 'unknown key' }, { status: 401, headers: { 'access-control-allow-origin': '*' } });
+    const active = k.expires_at > Date.now() / 1000;
+    return Response.json({ plan: active ? 'pro' : 'expired', expires_at: k.expires_at, expires: new Date(k.expires_at * 1000).toISOString(), limits: active ? LIMITS.pro : LIMITS.free }, { headers: { 'access-control-allow-origin': '*' } });
+  }
+  if (p === '/admin/keys' && req.method === 'POST') {
+    if (!env.ADMIN_TOKEN || req.headers.get('x-admin-token') !== env.ADMIN_TOKEN) return new Response('forbidden', { status: 403 });
+    const u = new URL(req.url);
+    const k = await mintKey(env.DB_LTC, Math.max(1, Math.min(120, Number(u.searchParams.get('months')) || 12)), u.searchParams.get('note'));
+    return Response.json(k);
   }
   return null;
 }
@@ -249,6 +379,7 @@ export default {
 
   async scheduled(event: ScheduledController, env: RootEnv, ctx: ExecutionContext) {
     if (env.REDIRECT_TO) return;
+    if (event.cron === '*/5 * * * *') ctx.waitUntil(sweepInvoices(billing(env, ctx)).catch((e) => console.error('invoice sweep', String(e))));
     ctx.waitUntil(
       Promise.allSettled(COIN_IDS.map((id) => asCoin(env, id, (e) => coinScheduled(e, event.cron)))).then((r) =>
         r.forEach((x, i) => x.status === 'rejected' && console.error('scheduled', COIN_IDS[i], String(x.reason))),

@@ -18,6 +18,7 @@ import { BlockFeesSection, BroadcastPage, GRAPHS, graphBody, GraphsPage, MiningP
 import { allLabelsForAddress, clientHash, labelsFor, myVotes, rateLimit, submitLabel, verifyTurnstile, vote, HIDE_SCORE } from './lib/labels';
 import { day, LITOSHI } from './lib/format';
 import { Layout, type PageMeta } from './views/layout';
+import { LIMITS } from './lib/billing';
 import {
   AddressPage,
   AdminPage,
@@ -56,6 +57,9 @@ function page(c: C, title: string, body: Child, opts: Partial<PageMeta> = {}, st
     path: new URL(c.req.url).pathname,
     site: c.env.SITE_NAME,
     siteUrl: c.env.SITE_URL,
+    brand: c.env.HUB_NAME,
+    rootUrl: c.env.ROOT_URL,
+    donate: { ltc: c.env.DONATE_LTC, doge: c.env.DONATE_DOGE },
     sister: c.env.SISTER_URL && c.env.SISTER_NAME ? { name: c.env.SISTER_NAME, url: c.env.SISTER_URL } : null,
     coins: c.env.COIN_LINKS ?? null,
     ...opts,
@@ -165,9 +169,9 @@ app.get('/', async (c) => {
   const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
   return page(
     c,
-    c.env.SITE_NAME,
+    `${COIN.name} Explorer and Rich List`,
     <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees, diff, price } : null} />,
-    { description: `Top 10,000 richest ${COIN.name} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''} and a transaction explorer.` },
+    { description: `${COIN.name} (${COIN.ticker}) block explorer and rich list: the top 10,000 ${COIN.ticker} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''}, live blocks and a free API.`, crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`]] },
   );
 });
 
@@ -219,9 +223,9 @@ app.get('/rich-list', async (c) => {
   const count = meta?.count ?? total?.n ?? 1000;
   return page(
     c,
-    `Top ${count.toLocaleString('en-US')} richest ${COIN.name} addresses`,
+    pageNo > 1 ? `${COIN.name} rich list, page ${pageNo}` : `${COIN.name} Rich List: Top ${count.toLocaleString('en-US')} ${COIN.ticker} Addresses`,
     <RichListPage rows={rows} labels={labels} stats={stats} page={pageNo} pages={pages} filter={filter} total={total?.n ?? 0} meta={meta} byCategory={byCat.results} dist={distView} mweb={mw} />,
-    { description: `${COIN.name} rich list: the ${count.toLocaleString('en-US')} largest ${COIN.ticker} addresses ranked by balance, with owner labels and 24h, 7d and 30d changes.`, noindex: pageNo > 10 || !!filter },
+    { description: `${COIN.name} rich list: the ${count.toLocaleString('en-US')} largest ${COIN.ticker} addresses ranked by balance, with owner labels (exchanges, funds, whales), wealth distribution and 24h, 7d and 30d changes.`, noindex: pageNo > 10 || !!filter, crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`], ['Rich list', `/${COIN.id}/rich-list`]] },
   );
 });
 
@@ -422,7 +426,11 @@ app.get('/blocks', async (c) => {
   const fromQ = c.req.query('from');
   const from = fromQ && /^\d+$/.test(fromQ) ? Number(fromQ) : null;
   const blocks = await chain.blocks(from ?? undefined, c.executionCtx);
-  return page(c, `Latest ${COIN.name} blocks`, <BlocksPage blocks={blocks} from={from} />);
+  return page(c, from === null ? `Latest ${COIN.name} Blocks (Live)` : `${COIN.name} blocks before #${from + 1}`, <BlocksPage blocks={blocks} from={from} />, {
+    description: `Live ${COIN.name} blocks as they are mined: height, transactions, size, fees and the miner of each ${COIN.ticker} block, updating on its own.`,
+    noindex: from !== null,
+    crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`], ['Blocks', `/${COIN.id}/blocks`]],
+  });
 });
 
 app.get('/mempool', async (c) => {
@@ -694,7 +702,7 @@ app.get('/labels', async (c) => {
   }
   return page(
     c,
-    `${COIN.name} address registry`,
+    `${COIN.name} Address Labels: Exchanges, Funds and Whales`,
     <LabelsPage tab={tab} entities={ents} recent={recent.results} q={q} cat={cat} totals={totals ?? { labels: 0, addresses: 0, entities: 0, community: 0 }} />,
     { description: `Open registry of ${COIN.name} address labels: exchanges, custodians, funds, miners and whales. Community maintained, free API.` },
   );
@@ -829,8 +837,10 @@ app.post('/admin/run/:job', async (c) => {
 const api = new Hono<AppEnv>();
 api.use('*', cors());
 
+const caps = (c: { env: Env }) => (c.env.API_PLAN === 'pro' ? LIMITS.pro : LIMITS.free);
+
 api.get('/rich-list', async (c) => {
-  const limit = Math.min(1000, Math.max(1, Number(c.req.query('limit')) || 100));
+  const limit = Math.min(caps(c).rows, Math.max(1, Number(c.req.query('limit')) || 100));
   const offset = Math.min(9_999, Math.max(0, Number(c.req.query('offset')) || 0));
   const rows = await richRows(c.env, '', [], limit, offset);
   const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
@@ -858,7 +868,7 @@ function pubLabel(l: Label) {
 
 api.get('/labels', async (c) => {
   const since = Number(c.req.query('since')) || 0;
-  const limit = Math.min(5000, Math.max(1, Number(c.req.query('limit')) || 500));
+  const limit = Math.min(caps(c).labels, Math.max(1, Number(c.req.query('limit')) || 500));
   const { results } = await c.env.DB.prepare(`SELECT * FROM labels WHERE status != 'hidden' AND score > ? AND updated_at >= ? ORDER BY updated_at DESC LIMIT ?`)
     .bind(HIDE_SCORE, since, limit)
     .all<Label>();

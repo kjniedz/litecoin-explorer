@@ -23,9 +23,9 @@ export function HubPage(props: { coins: HubCoin[]; site: string }) {
   return (
     <>
       <section class="hero">
-        <h1>{props.site}</h1>
+        <h1>Litecoin and Dogecoin rich lists and explorer</h1>
         <p class="lead">
-          Rich lists, open address labels and block explorers for the Scrypt chains. Paste any address, transaction id or block into the search box and it finds the right chain.
+          {props.site} ranks the biggest addresses on the Scrypt chains, labels who owns them and tracks every block. Paste any address, transaction id or block into the search box and it finds the right chain.
         </p>
       </section>
       <div class="hub-grid">
@@ -33,6 +33,28 @@ export function HubPage(props: { coins: HubCoin[]; site: string }) {
           <HubCard h={h} />
         ))}
       </div>
+      <section class="features">
+        <div>
+          <h2>Rich lists with owners</h2>
+          <p class="muted">The top 10,000 addresses on each chain, labelled with exchanges, funds and whales, with daily, weekly and monthly balance changes.</p>
+          <a href="/ltc/rich-list">Litecoin rich list</a> · <a href="/doge/rich-list">Dogecoin rich list</a>
+        </div>
+        <div>
+          <h2>An open label registry</h2>
+          <p class="muted">Labels from proof of reserves, public lists and the community, each with its source. Vote, correct or add your own. Free to reuse under CC0.</p>
+          <a href="/ltc/labels">Browse labels</a>
+        </div>
+        <div>
+          <h2>Live blocks and fees</h2>
+          <p class="muted">Blocks as they are mined, mempool, fee estimates, and for Litecoin the MWEB supply, mining pools and network charts.</p>
+          <a href="/ltc/blocks">Litecoin blocks</a> · <a href="/doge/blocks">Dogecoin blocks</a>
+        </div>
+        <div>
+          <h2>API and MCP server</h2>
+          <p class="muted">Every number as JSON, free. Plug AI assistants straight into the chains with the MCP server. API Pro for heavy use, paid in LTC or DOGE.</p>
+          <a href="/developers">Developers</a> · <a href="/mcp">MCP server</a>
+        </div>
+      </section>
     </>
   );
 }
@@ -43,10 +65,10 @@ function HubCard(props: { h: HubCoin }) {
   const supply = s?.supply || 0;
   const links: [string, string][] = [
     ['/rich-list', 'Rich list'],
-    ['/labels', 'Registry'],
+    ['/labels', 'Labels'],
     ['/blocks', 'Blocks'],
     ['/mempool', 'Mempool'],
-    ...(h.coin.id === 'ltc' ? ([['/mining', 'Mining'], ['/graphs', 'Graphs'], ['/mweb', 'MWEB']] as [string, string][]) : []),
+    ...(h.coin.id === 'ltc' ? ([['/mining', 'Mining'], ['/graphs', 'Charts'], ['/mweb', 'MWEB']] as [string, string][]) : []),
     ['/api', 'API'],
   ];
   return (

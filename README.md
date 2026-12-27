@@ -25,6 +25,15 @@ The goal is to stop depending on third-party APIs. Three parts, all in this repo
 - `indexer/`: our own rich-list indexer. Builds a full address-balance table per coin from Blockbook into Postgres (reorg-safe, resumable), with rank, distribution, dormancy and daily snapshots over a small HTTP API. `cd indexer && npm test` (19 tests against a throwaway Postgres and a mock Blockbook).
 - Worker switches, all off until the server is synced: `BLOCKBOOK_LTC` / `BLOCKBOOK_DOGE` (addresses, txs and blocks from our nodes, third parties as fallback), `INDEXER_URL` + `INDEXER_TOKEN` secret (rich list from our indexer, full 10,000 ranks hourly), `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` secrets (tunnel service token).
 
+## Site pages and API Pro
+
+- `/about` (with FAQ), `/developers`, `/pricing`, `/mcp`: site-wide pages in `src/views/site.tsx`.
+- Brand assets: `public/logo.svg` (also the favicon), icons and share cards (`og.png`, `og-ltc.png`, `og-doge.png`). Re-render the PNGs with `SHARP_FROM=<folder with sharp> node brand/render.mjs`.
+- Donation addresses: `DONATE_LTC` / `DONATE_DOGE` vars (footer and About page).
+- API limits: free 60 requests a minute per IP (`RL_FREE` rate limit binding), Pro 600 a minute per key (`RL_PRO`); row caps in `LIMITS` in `src/lib/billing.ts`.
+- API Pro is paid in LTC or DOGE to `PAY_LTC` / `PAY_DOGE` (unset = coin not offered). Invoices get a unique amount for automatic matching; buyers can also paste a txid. Keys and invoices live in the Litecoin D1 (`migrations/0005_api_billing.sql`); the 5-minute cron settles open invoices.
+- Mint a key by hand (grants, partners): `curl -X POST -H "x-admin-token: $ADMIN_TOKEN" "https://scryptscan.com/admin/keys?months=12&note=who"`.
+
 ## Data sources
 
 | What | Litecoin | Dogecoin |

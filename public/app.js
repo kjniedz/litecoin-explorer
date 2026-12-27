@@ -17,6 +17,81 @@
   }
   setInterval(tick, 30000);
 
+  // "time since" counters and next-block progress bars, every second
+  function dur(s) {
+    if (s < 60) return s + 's';
+    if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+    return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+  }
+  function secTick() {
+    var now = Date.now() / 1000;
+    document.querySelectorAll('[data-since]').forEach(function (el) {
+      el.textContent = dur(Math.max(0, Math.floor(now - Number(el.getAttribute('data-since')))));
+    });
+    document.querySelectorAll('[data-nb]').forEach(function (el) {
+      var f = (now - Number(el.getAttribute('data-nb'))) / Number(el.getAttribute('data-target'));
+      el.firstElementChild.style.width = Math.min(100, Math.max(0, f * 100)) + '%';
+      el.classList.toggle('late', f > 1);
+    });
+  }
+  secTick();
+  setInterval(secTick, 1000);
+
+  // Live blocks: re-fetch this page and swap the block section when a new block arrives.
+  var live = document.querySelector('[data-live-blocks]');
+  if (live) {
+    var tip = Number(live.getAttribute('data-tip'));
+    var status = document.querySelector('[data-live-status]');
+    var fails = 0, busy = false;
+    var poll = function () {
+      if (document.hidden || busy) return;
+      busy = true;
+      fetch(location.pathname, { headers: { accept: 'text/html' }, cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+        .then(function (html) {
+          fails = 0;
+          if (status) status.classList.remove('off');
+          var next = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-live-blocks]');
+          if (!next) return;
+          var nt = Number(next.getAttribute('data-tip'));
+          if (nt <= tip) return;
+          var fresh = document.importNode(next, true);
+          live.replaceWith(fresh);
+          fresh.querySelectorAll('[data-h]').forEach(function (el) {
+            if (Number(el.getAttribute('data-h')) > tip) el.classList.add('fresh');
+          });
+          live = fresh; tip = nt;
+          tick(); secTick();
+        })
+        .catch(function () { if (++fails >= 3 && status) status.classList.add('off'); })
+        .then(function () { busy = false; });
+    };
+    setInterval(poll, Math.min(30000, Math.max(10000, Number(live.getAttribute('data-interval')) * 100)));
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+  }
+
+  // Invoice: ask the server to look for the payment, reload when anything changes.
+  var invEl = document.querySelector('[data-invoice]');
+  if (invEl) {
+    var invId = invEl.getAttribute('data-invoice');
+    var seen = !!document.querySelector('a[href*="/tx/"]');
+    setInterval(function () {
+      if (document.hidden) return;
+      fetch('/pay/' + invId + '/status', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (j.status !== 'pending' || j.seen !== seen) location.reload(); })
+        .catch(function () {});
+    }, 15000);
+  }
+
+  // Close the "More" menu on outside click or Escape.
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('details.more[open]').forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute('open'); });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') document.querySelectorAll('details.more[open]').forEach(function (d) { d.removeAttribute('open'); });
+  });
+
   document.addEventListener('click', function (e) {
     var t = e.target;
     if (!(t instanceof Element)) return;

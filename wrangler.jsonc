@@ -27,6 +27,11 @@
       "migrations_dir": "migrations-doge"
     }
   ],
+  // API rate limits per minute (free per IP, Pro per key); keep in step with LIMITS in src/lib/billing.ts
+  "ratelimits": [
+    { "name": "RL_FREE", "namespace_id": "4401", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_PRO", "namespace_id": "4402", "simple": { "limit": 600, "period": 60 } }
+  ],
   "triggers": {
     // */5: address enrichment + network stats; :07 hourly: rich list refresh (every chain)
     "crons": ["*/5 * * * *", "7 * * * *"]
@@ -34,7 +39,9 @@
   "vars": {
     "HUB_NAME": "ScryptScan",
     "SITE_NAME": "ScryptScan",
-    "SITE_URL": "https://scryptscan.com"
+    "SITE_URL": "https://scryptscan.com",
+    "DONATE_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p",
+    "PAY_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p"
   },
   "env": {
     // The old Dogecoin-only Worker: redirects everything to the combined site's /doge/...

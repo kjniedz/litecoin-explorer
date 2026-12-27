@@ -7,6 +7,7 @@ import { isCoinbase, mwebHint, netFor } from '../lib/chain';
 import { addressType } from '../lib/address';
 import { isHogAddr, peginKernel } from '../lib/mweb';
 import { MwebFlowsCard } from './mweb';
+import { LIMITS } from '../lib/billing';
 import { DifficultyCard, FeeTiers } from './network';
 import { ago, bytes, compactLtc, date, hashrate, LITOSHI, num, pct, shortHash, usd } from '../lib/format';
 import { Addr, Amount, AutoTag, Card, Copy, Delta, LabelChip, LineChart, Pager, Stat, Time, TxFlow, TxLink, Usd } from './ui';
@@ -354,6 +355,20 @@ export function RichListPage(props: {
         {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={props.stats} mweb={f ? null : props.mweb} /> : <p class="muted">Nothing matches this filter.</p>}
         <Pager page={props.page} pages={props.pages} href={href} />
       </Card>
+      {props.page === 1 && !f ? (
+        <Card title={`About the ${C.name} rich list`}>
+          <div class="prose small">
+            <p>
+              This list ranks the {num(count)} {C.name} addresses holding the most {C.ticker}. Balances come straight from the chain and refresh every hour; the change columns compare each balance with 24 hours, 7 days and 30 days ago.
+            </p>
+            <p>
+              An address is not a person. The biggest addresses usually belong to exchanges and custodians holding coins for many customers, which is why owner labels matter: they come from exchange proof of reserves, public reserve lists, archived wallet clusters and community submissions, and every label shows its source.{' '}
+              {C.id === 'ltc' ? 'Coins held privately in MWEB cannot be ranked by address, so they appear as a single MWEB row. ' : ''}
+              Know who owns an address? <a href="/labels/new">Submit a label</a>. Need the data? Download the <a href="/rich-list.csv">CSV</a> or use the <a href="/api">API</a>.
+            </p>
+          </div>
+        </Card>
+      ) : null}
     </>
   );
 }
@@ -712,7 +727,7 @@ export function BlocksTable(props: { blocks: Block[]; compact?: boolean }) {
         </thead>
         <tbody>
           {props.blocks.map((b) => (
-            <tr>
+            <tr data-h={b.height}>
               <td>
                 <a href={`/block/${b.height}`}>{num(b.height)}</a>
               </td>
@@ -743,21 +758,90 @@ function medFee(b: Block) {
 
 export function BlocksPage(props: { blocks: Block[]; from: number | null }) {
   const last = props.blocks[props.blocks.length - 1];
+  const latest = props.blocks[0];
+  const live = props.from === null && !!latest;
+  const span = props.blocks.length > 1 ? (props.blocks[0].timestamp - last.timestamp) / (props.blocks.length - 1) : 0;
+  const every = C.blockSeconds >= 120 ? `${C.blockSeconds / 60} minutes` : 'minute';
+  const maxSize = Math.max(1, ...props.blocks.slice(0, 10).map((b) => b.size || 0));
   return (
     <>
-      <div class="page-h">
-        <h1>Blocks</h1>
-        <p class="muted">A new {C.name} block about every {C.blockSeconds >= 120 ? `${C.blockSeconds / 60} minutes` : 'minute'}.</p>
+      <div class="page-h card-h">
+        <div>
+          <h1>{C.name} blocks</h1>
+          <p class="muted">A new {C.name} block about every {every}. {live ? 'This page updates on its own as blocks arrive.' : ''}</p>
+        </div>
+        {live ? (
+          <span class="live" data-live-status>
+            <i></i> Live
+          </span>
+        ) : null}
       </div>
-      <Card>
-        <BlocksTable blocks={props.blocks} />
-        <nav class="pager">
-          {props.from !== null ? <a href="/blocks">← Latest</a> : null}
-          {last && last.height > 0 ? <a href={`/blocks?from=${last.height - 1}`}>Older →</a> : null}
-        </nav>
-      </Card>
+      <div data-live-blocks={live ? '1' : undefined} data-tip={latest?.height ?? 0} data-interval={C.blockSeconds}>
+        {live ? (
+          <>
+            <div class="next-block">
+              <div class="stat">
+                <div class="stat-l">Latest block</div>
+                <div class="stat-v">
+                  <a href={`/block/${latest.height}`}>#{num(latest.height)}</a>
+                </div>
+                <div class="stat-s">
+                  {num(latest.tx_count)} txs, {bytes(latest.size)}
+                </div>
+              </div>
+              <div class="stat">
+                <div class="stat-l">Since last block</div>
+                <div class="stat-v" data-since={latest.timestamp}>
+                  {ago(latest.timestamp)}
+                </div>
+                <div class="nb-bar" data-nb={latest.timestamp} data-target={C.blockSeconds}>
+                  <i></i>
+                </div>
+              </div>
+              <div class="stat">
+                <div class="stat-l">Average block time</div>
+                <div class="stat-v">{span ? fmtDur(span) : 'unknown'}</div>
+                <div class="stat-s">last {props.blocks.length} blocks, target {fmtDur(C.blockSeconds)}</div>
+              </div>
+              <div class="stat">
+                <div class="stat-l">Txs in last {props.blocks.length} blocks</div>
+                <div class="stat-v">{num(props.blocks.reduce((s, b) => s + (b.tx_count || 0), 0))}</div>
+                <div class="stat-s">{num(Math.round(props.blocks.reduce((s, b) => s + (b.tx_count || 0), 0) / props.blocks.length))} per block</div>
+              </div>
+            </div>
+            <div class="blk-strip" aria-label="Latest blocks">
+              {props.blocks.slice(0, 10).map((b) => (
+                <a class="blk" href={`/block/${b.height}`} data-h={b.height}>
+                  <span class="blk-fill" style={`height:${Math.round(((b.size || 0) / maxSize) * 100)}%`}></span>
+                  <b>#{num(b.height)}</b>
+                  <span>{num(b.tx_count)} txs</span>
+                  <span>{bytes(b.size)}</span>
+                  <span>
+                    <Time ts={b.timestamp} />
+                  </span>
+                </a>
+              ))}
+            </div>
+          </>
+        ) : null}
+        <Card>
+          <BlocksTable blocks={props.blocks} />
+          <nav class="pager">
+            {props.from !== null ? <a href="/blocks">← Latest</a> : null}
+            {last && last.height > 0 ? <a href={`/blocks?from=${last.height - 1}`}>Older →</a> : null}
+          </nav>
+        </Card>
+      </div>
     </>
   );
+}
+
+function fmtDur(s: number) {
+  s = Math.round(s);
+  if (s < 90) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r ? `${m}m ${r}s` : `${m}m`;
 }
 
 export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, Label[]>; tip: number; price: number; start: number; pageSize: number; extra?: Child }) {
@@ -1130,9 +1214,9 @@ export function AdminPage(props: { labels: Label[]; token: string; filter: strin
 
 export function ApiPage(props: { base: string }) {
   const eps: [string, string][] = [
-    ['/api/v1/rich-list?limit=100&offset=0', 'Top 10,000 addresses with balance, rank and labels (up to 1,000 per call).'],
+    ['/api/v1/rich-list?limit=100&offset=0', `Top 10,000 addresses with balance, rank and labels (up to ${LIMITS.free.rows} per call, ${LIMITS.pro.rows.toLocaleString('en-US')} with API Pro).`],
     ['/api/v1/address/{address}', 'Balance, totals and all labels for one address.'],
-    ['/api/v1/labels?since={unix}&limit=500', 'The whole registry, newest first. Use since= to sync incrementally.'],
+    ['/api/v1/labels?since={unix}&limit=500', `The whole registry, newest first. Use since= to sync incrementally (up to ${LIMITS.free.labels} per call, ${LIMITS.pro.labels.toLocaleString('en-US')} with API Pro).`],
     ['/api/v1/labels/{address}', 'Labels for one address.'],
     ['/api/v1/entity/{slug}', 'All addresses for one entity.'],
     ['/api/v1/tx/{txid}', 'Transaction with labels attached to every input and output.'],
@@ -1151,8 +1235,10 @@ export function ApiPage(props: { base: string }) {
   return (
     <div class="narrow">
       <div class="page-h">
-        <h1>API</h1>
-        <p class="muted">Free, JSON, CORS enabled. Labels are CC0: use them anywhere. Please cache and be gentle.</p>
+        <h1>{C.name} API</h1>
+        <p class="muted">
+          Free, JSON, CORS enabled, {LIMITS.free.perMin} requests a minute per IP and up to {LIMITS.free.rows} rich list rows per call. Labels are CC0: use them anywhere. Need more? <a href="/pricing" data-root>API Pro</a> raises the limits to {LIMITS.pro.perMin} a minute and {LIMITS.pro.rows.toLocaleString('en-US')} rows, and works on every chain. <a href="/developers" data-root>Keys and limits</a>.
+        </p>
       </div>
       <Card>
         <table class="tbl">

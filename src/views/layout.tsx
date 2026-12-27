@@ -6,110 +6,286 @@ export interface PageMeta {
   title: string;
   description?: string;
   path: string;
-  site: string;
-  siteUrl: string;
+  site: string; // per-coin name ("Litecoin Explorer") or the brand on hub pages
+  siteUrl: string; // per-coin base (https://scryptscan.com/ltc) or the root on hub pages
+  brand?: string; // ScryptScan
+  rootUrl?: string; // https://scryptscan.com
   q?: string;
   noindex?: boolean;
   sister?: { name: string; url: string } | null;
   coins?: { id: string; name: string; url: string; on: boolean }[] | null;
   hub?: boolean; // the all-chains pages at the site root (no active coin)
+  donate?: { ltc?: string; doge?: string };
+  image?: string; // share card path under the root
+  jsonld?: object[];
+  crumbs?: [string, string][]; // [name, absolute path] for BreadcrumbList
 }
 
-const ASSET_V = '16';
+const ASSET_V = '17';
+const BRAND = 'ScryptScan';
+
+export function Logo(props: { size?: number }) {
+  const s = props.size ?? 30;
+  return (
+    <svg width={s} height={s} viewBox="0 0 64 64" aria-hidden="true" class="logo">
+      <rect width="64" height="64" rx="15" fill="#0d1b34" />
+      <path d="M41.5 41.5 51 51" stroke="#e2b93b" stroke-width="7.5" stroke-linecap="round" />
+      <circle cx="28" cy="28" r="15.5" fill="#13274a" stroke="#8fb0ea" stroke-width="5.5" />
+      <path d="M25.5 25.5 30.5 30.5" stroke="#7f9cc9" stroke-width="2.2" stroke-linecap="round" />
+      <rect x="18.5" y="18.5" width="9" height="9" rx="2" fill="#c7d6f2" />
+      <rect x="28.5" y="28.5" width="9" height="9" rx="2" fill="#e2b93b" />
+    </svg>
+  );
+}
+
+function Wordmark() {
+  return (
+    <span class="wordmark">
+      Scrypt<b>Scan</b>
+    </span>
+  );
+}
+
+function Head(props: { meta: PageMeta; fullTitle: string; desc: string; coin: string }) {
+  const { meta, fullTitle, desc } = props;
+  const root = (meta.rootUrl ?? meta.siteUrl).replace(/\/$/, '');
+  const url = meta.siteUrl + meta.path;
+  const image = root + (meta.image ?? (props.coin === 'ltc' ? '/og-ltc.png' : props.coin === 'doge' ? '/og-doge.png' : '/og.png'));
+  const brand = meta.brand ?? BRAND;
+  const ld: object[] = [...(meta.jsonld ?? [])];
+  if (meta.crumbs?.length) {
+    ld.push({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: meta.crumbs.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: root + path })),
+    });
+  }
+  return (
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+      <title>{fullTitle}</title>
+      <meta name="description" content={desc} />
+      {meta.noindex ? <meta name="robots" content="noindex" /> : null}
+      <link rel="canonical" href={url} />
+      <meta property="og:site_name" content={brand} />
+      <meta property="og:title" content={fullTitle} />
+      <meta property="og:description" content={desc} />
+      <meta property="og:type" content="website" />
+      <meta property="og:url" content={url} />
+      <meta property="og:image" content={image} />
+      <meta property="og:image:width" content="1200" />
+      <meta property="og:image:height" content="630" />
+      <meta name="twitter:card" content="summary_large_image" />
+      <meta name="twitter:title" content={fullTitle} />
+      <meta name="twitter:description" content={desc} />
+      <meta name="twitter:image" content={image} />
+      <meta name="theme-color" content="#0b1220" />
+      <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+      <link rel="manifest" href="/site.webmanifest" />
+      <link rel="search" type="application/opensearchdescription+xml" title={brand} href="/opensearch.xml" />
+      <link rel="stylesheet" href={`/style.css?v=${ASSET_V}`} />
+      {raw(`<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>`)}
+      <script src={`/app.js?v=${ASSET_V}`} defer></script>
+      {ld.length ? raw(`<script type="application/ld+json">${JSON.stringify(ld.length === 1 ? ld[0] : ld).replace(/</g, '\\u003c')}</script>`) : null}
+    </head>
+  );
+}
+
+function ThemeButton() {
+  return (
+    <button class="theme" type="button" data-theme-toggle aria-label="Toggle dark mode" title="Toggle dark mode">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor" />
+      </svg>
+    </button>
+  );
+}
+
+/** Every link in the footer is absolute from the site root (data-root keeps the per-coin prefixer away). */
+function Footer(props: { meta: PageMeta }) {
+  const { meta } = props;
+  const year = new Date().getUTCFullYear();
+  const cols: [string, [string, string][]][] = [
+    [
+      'Litecoin',
+      [
+        ['/ltc/rich-list', 'Rich list'],
+        ['/ltc/blocks', 'Blocks'],
+        ['/ltc/mempool', 'Mempool and fees'],
+        ['/ltc/mining', 'Mining'],
+        ['/ltc/graphs', 'Charts'],
+        ['/ltc/mweb', 'MWEB'],
+        ['/ltc/labels', 'Address labels'],
+      ],
+    ],
+    [
+      'Dogecoin',
+      [
+        ['/doge/rich-list', 'Rich list'],
+        ['/doge/blocks', 'Blocks'],
+        ['/doge/mempool', 'Mempool'],
+        ['/doge/labels', 'Address labels'],
+      ],
+    ],
+    [
+      'Developers',
+      [
+        ['/developers', 'API docs'],
+        ['/pricing', 'API Pro'],
+        ['/mcp', 'MCP server'],
+        ['/ltc/tx/push', 'Broadcast a transaction'],
+        ['https://github.com/kjniedz/litecoin-explorer', 'Source code'],
+      ],
+    ],
+    [
+      BRAND,
+      [
+        ['/about', 'About'],
+        ['/about#faq', 'FAQ'],
+        ['/ltc/labels/new', 'Submit a label'],
+        ['/about#donate', 'Donate'],
+        ['https://github.com/kjniedz/litecoin-explorer/issues', 'Report a problem'],
+      ],
+    ],
+  ];
+  const d = meta.donate ?? {};
+  return (
+    <footer class="foot">
+      <div class="wrap">
+        <div class="foot-grid">
+          <div class="foot-brand">
+            <a class="brand" href="/" data-root>
+              <Logo size={28} />
+              <Wordmark />
+            </a>
+            <p class="muted small">Free rich lists, open address labels and block explorers for the Scrypt chains, with a public API and an MCP server for AI agents.</p>
+            {d.ltc || d.doge ? (
+              <div class="donate">
+                <div class="foot-h">Support the site</div>
+                {d.ltc ? <DonateRow coin="LTC" addr={d.ltc} /> : null}
+                {d.doge ? <DonateRow coin="DOGE" addr={d.doge} /> : null}
+              </div>
+            ) : null}
+          </div>
+          {cols.map(([h, links]) => (
+            <nav class="foot-col" aria-label={h}>
+              <div class="foot-h">{h}</div>
+              {links.map(([href, label]) => (
+                <a href={href} data-root>
+                  {label}
+                </a>
+              ))}
+            </nav>
+          ))}
+        </div>
+        <div class="foot-bottom small muted">
+          <span>
+            © {year} {BRAND}. Labels are community submitted; verify before relying on them. Not affiliated with the Litecoin or Dogecoin projects.
+          </span>
+          {meta.hub ? null : <span>Data: {C.sources}</span>}
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+function DonateRow(props: { coin: string; addr: string }) {
+  return (
+    <div class="donate-row">
+      <span class="chip">{props.coin}</span>
+      <a class="mono small" href={`/${props.coin === 'LTC' ? 'ltc' : 'doge'}/address/${props.addr}`} data-root title={props.addr}>
+        {props.addr.slice(0, 10)}…{props.addr.slice(-6)}
+      </a>
+      <button class="copy" type="button" data-copy={props.addr} aria-label={`Copy ${props.coin} donation address`}>
+        ⧉
+      </button>
+    </div>
+  );
+}
+
+function titleOf(meta: PageMeta) {
+  const brand = meta.brand ?? BRAND;
+  return meta.title === brand ? brand : `${meta.title} | ${brand}`;
+}
 
 export function Layout(props: { meta: PageMeta; children: Child }) {
   const { meta } = props;
-  const fullTitle = meta.title === meta.site ? meta.site : `${meta.title} | ${meta.site}`;
   if (meta.hub) return <HubLayout meta={meta}>{props.children}</HubLayout>;
-  const nav = [
+  const nav: [string, string][] = [
     ['/rich-list', 'Rich List'],
-    ['/labels', 'Registry'],
     ['/blocks', 'Blocks'],
-    ...(C.id === 'ltc' ? [['/mining', 'Mining'], ['/graphs', 'Graphs'], ['/mweb', 'MWEB']] : []),
     ['/mempool', 'Mempool'],
-    ['/api', 'API'],
+    ['/labels', 'Labels'],
   ];
+  const more: [string, string, boolean?][] = [
+    ...(C.id === 'ltc'
+      ? ([
+          ['/mining', 'Mining'],
+          ['/graphs', 'Charts'],
+          ['/mweb', 'MWEB'],
+          ['/tx/push', 'Broadcast tx'],
+        ] as [string, string][])
+      : []),
+    ['/api', `${C.ticker} API`],
+    ['/pricing', 'API Pro', true],
+    ['/about', 'About', true],
+  ];
+  const moreOn = more.some(([h, , r]) => !r && meta.path.startsWith(h));
+  const desc = meta.description ?? `${C.name} rich list, address labels registry and block explorer.`;
   return (
     <html lang="en" data-coin={C.id}>
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{fullTitle}</title>
-        <meta name="description" content={meta.description ?? `${C.name} rich list, address labels registry and block explorer.`} />
-        {meta.noindex ? <meta name="robots" content="noindex" /> : null}
-        <link rel="canonical" href={meta.siteUrl + meta.path} />
-        <meta property="og:title" content={fullTitle} />
-        <meta property="og:description" content={meta.description ?? `${C.name} rich list, labels and explorer.`} />
-        <meta property="og:type" content="website" />
-        <meta name="theme-color" content="#0b1220" />
-        <link rel="icon" href={C.id === 'doge' ? '/favicon-doge.svg' : '/favicon.svg'} type="image/svg+xml" />
-        <link rel="stylesheet" href={`/style.css?v=${ASSET_V}`} />
-        {raw(`<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>`)}
-        <script src={`/app.js?v=${ASSET_V}`} defer></script>
-      </head>
+      <Head meta={meta} fullTitle={titleOf(meta)} desc={desc} coin={C.id} />
       <body>
         <header class="top">
           <div class="wrap top-in">
-            <a class="brand" href="/">
-              <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-                <circle cx="16" cy="16" r="15" fill="var(--accent)" />
-                {C.id === 'doge' ? (
-                  <path d="M10 8h6.2c5 0 8 3 8 8s-3 8-8 8H10v-6.6H8v-2.8h2zm3.6 3.1v4.3h4v2.8h-4v2.7h2.5c3 0 4.6-1.8 4.6-4.9s-1.6-4.9-4.6-4.9z" fill="#fff" />
-                ) : (
-                  <path d="M13.2 7h3.4l-1.9 7.3 2.6-1-.7 2.6-2.6 1-1.3 5h9l-.8 3.1H8.8l1.7-6.6-2.2.9.6-2.5 2.2-.9z" fill="#fff" />
-                )}
-              </svg>
-              <span>{meta.site}</span>
+            <a class="brand" href="/" data-root aria-label={`${meta.brand ?? BRAND} home`}>
+              <Logo />
+              <Wordmark />
             </a>
             <form class="search" action="/search" method="get" role="search">
-              <input name="q" type="search" value={meta.q ?? ''} placeholder="Search address, tx, block or label" aria-label="Search" autocomplete="off" spellcheck={false} />
+              <input name="q" type="search" value={meta.q ?? ''} placeholder={`Search ${C.name}: address, tx, block or label`} aria-label="Search" autocomplete="off" spellcheck={false} />
             </form>
-            <nav class="nav">
+            <nav class="nav" aria-label="Main">
               {nav.map(([href, label]) => (
                 <a href={href} class={meta.path.startsWith(href) ? 'on' : ''}>
                   {label}
                 </a>
               ))}
+              <details class="more">
+                <summary class={moreOn ? 'on' : ''}>More</summary>
+                <div class="more-menu">
+                  {more.map(([href, label, rootLink]) =>
+                    rootLink ? (
+                      <a href={href} data-root>
+                        {label}
+                      </a>
+                    ) : (
+                      <a href={href} class={meta.path.startsWith(href) ? 'on' : ''}>
+                        {label}
+                      </a>
+                    ),
+                  )}
+                </div>
+              </details>
+            </nav>
+            <div class="top-tools">
               {meta.coins ? (
                 <span class="coin-switch" aria-label="Switch chain">
-                  <a href="/" data-root title="All chains">
-                    All
-                  </a>
                   {meta.coins.map((k) => (
                     <a href={k.url} class={k.on ? 'on' : ''} data-coin-link={k.id} title={`${k.name} explorer`}>
                       {k.id.toUpperCase()}
                     </a>
                   ))}
                 </span>
-              ) : meta.sister ? (
-                <a href={meta.sister.url} class="sister" title={`${meta.sister.name} rich list and explorer`}>
-                  {meta.sister.name} ↗
-                </a>
               ) : null}
-              <button class="theme" type="button" data-theme-toggle aria-label="Toggle theme">
-                ◐
-              </button>
-            </nav>
+              <ThemeButton />
+            </div>
           </div>
         </header>
         <main class="wrap">{props.children}</main>
-        <footer class="foot">
-          <div class="wrap foot-in">
-            <div>
-              <strong>{meta.site}</strong>: the {C.name} rich list and open address registry. Labels are community submitted; verify before relying on them.
-            </div>
-            <div class="foot-links">
-              <a href="/labels/new">Add a label</a>
-              <a href="/api">API</a>
-              {C.id === 'ltc' ? <a href="/tx/push">Broadcast tx</a> : null}
-              <a href="/mcp" data-root>
-                MCP server
-              </a>
-              <a href="https://github.com/kjniedz/litecoin-explorer">Source</a>
-              <span class="muted">Data: {C.sources}</span>
-            </div>
-          </div>
-        </footer>
+        <Footer meta={meta} />
       </body>
     </html>
   );
@@ -118,64 +294,38 @@ export function Layout(props: { meta: PageMeta; children: Child }) {
 /** Root pages that span every chain: chain links instead of per-coin nav. */
 function HubLayout(props: { meta: PageMeta; children: Child }) {
   const { meta } = props;
-  const fullTitle = meta.title === meta.site ? meta.site : `${meta.title} | ${meta.site}`;
-  const desc = meta.description ?? 'Rich lists, open address labels and block explorers for the Scrypt chains.';
+  const desc = meta.description ?? 'Litecoin and Dogecoin rich lists, open address labels and block explorers, with a free API and an MCP server.';
   return (
     <html lang="en" data-coin="hub">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{fullTitle}</title>
-        <meta name="description" content={desc} />
-        {meta.noindex ? <meta name="robots" content="noindex" /> : null}
-        <link rel="canonical" href={meta.siteUrl + meta.path} />
-        <meta property="og:title" content={fullTitle} />
-        <meta property="og:description" content={desc} />
-        <meta property="og:type" content="website" />
-        <meta name="theme-color" content="#0b1220" />
-        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-        <link rel="stylesheet" href={`/style.css?v=${ASSET_V}`} />
-        {raw(`<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>`)}
-        <script src={`/app.js?v=${ASSET_V}`} defer></script>
-      </head>
+      <Head meta={meta} fullTitle={titleOf(meta)} desc={desc} coin="hub" />
       <body>
         <header class="top">
           <div class="wrap top-in">
-            <a class="brand" href="/">
-              <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-                <circle cx="16" cy="16" r="15" fill="var(--accent)" />
-                <path d="M21 10.5c-1.2-1-2.9-1.5-4.8-1.5-3.2 0-5.4 1.6-5.4 4 0 2.3 1.8 3.2 4.6 3.8 2 .4 2.7.8 2.7 1.6 0 .9-.9 1.5-2.4 1.5-1.7 0-3.1-.6-4.2-1.6L10 21c1.4 1.3 3.5 2 5.8 2 3.4 0 5.7-1.6 5.7-4.2 0-2.3-1.6-3.3-4.7-3.9-1.9-.4-2.6-.8-2.6-1.5s.8-1.3 2.1-1.3c1.3 0 2.6.5 3.5 1.3z" fill="#fff" />
-              </svg>
-              <span>{meta.site}</span>
+            <a class="brand" href="/" aria-label={`${meta.brand ?? BRAND} home`}>
+              <Logo />
+              <Wordmark />
             </a>
             <form class="search" action="/search" method="get" role="search">
               <input name="q" type="search" value={meta.q ?? ''} placeholder="Search any chain: address, tx, block or label" aria-label="Search all chains" autocomplete="off" spellcheck={false} />
             </form>
-            <nav class="nav">
+            <nav class="nav" aria-label="Main">
               {(meta.coins ?? []).map((k) => (
                 <a href={k.url}>{k.name}</a>
               ))}
-              <button class="theme" type="button" data-theme-toggle aria-label="Toggle theme">
-                ◐
-              </button>
+              <a href="/developers" class={meta.path.startsWith('/developers') || meta.path.startsWith('/pricing') || meta.path.startsWith('/mcp') ? 'on' : ''}>
+                Developers
+              </a>
+              <a href="/about" class={meta.path.startsWith('/about') ? 'on' : ''}>
+                About
+              </a>
             </nav>
+            <div class="top-tools">
+              <ThemeButton />
+            </div>
           </div>
         </header>
         <main class="wrap">{props.children}</main>
-        <footer class="foot">
-          <div class="wrap foot-in">
-            <div>
-              <strong>{meta.site}</strong>: rich lists, open address registries and explorers for the Scrypt chains. Labels are community submitted; verify before relying on them.
-            </div>
-            <div class="foot-links">
-              {(meta.coins ?? []).map((k) => (
-                <a href={k.url + '/api'}>{k.name} API</a>
-              ))}
-              <a href="/mcp">MCP server</a>
-              <a href="https://github.com/kjniedz/litecoin-explorer">Source</a>
-            </div>
-          </div>
-        </footer>
+        <Footer meta={meta} />
       </body>
     </html>
   );

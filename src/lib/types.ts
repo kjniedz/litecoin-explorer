@@ -16,6 +16,15 @@ export interface Env {
   SISTER_URL?: string; // the other coin's deployment
   SISTER_NAME?: string;
   COIN_LINKS?: { id: string; name: string; url: string; on: boolean }[]; // coin switcher, set by worker.tsx
+  HUB_NAME?: string; // brand (ScryptScan)
+  ROOT_URL?: string; // site root, set by worker.tsx (SITE_URL is the per-coin base)
+  DONATE_LTC?: string; // footer donation addresses
+  DONATE_DOGE?: string;
+  PAY_LTC?: string; // API Pro payment addresses; unset = that coin is not offered
+  PAY_DOGE?: string;
+  API_PLAN?: 'free' | 'pro';
+  RL_FREE?: RateLimit; // Workers rate limiting bindings for the API
+  RL_PRO?: RateLimit; // set per request by worker.tsx after the API key check
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;
 }
