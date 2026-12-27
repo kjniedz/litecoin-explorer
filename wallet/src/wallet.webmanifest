@@ -1,0 +1,16 @@
+{
+  "name": "ScryptScan Wallet",
+  "short_name": "ScryptScan Wallet",
+  "description": "View-only wallet for Litecoin, Dogecoin, Bellscoin and Pepecoin with Bells inscriptions. Your keys never leave this device.",
+  "id": "/wallet/",
+  "start_url": "/wallet/",
+  "scope": "/wallet/",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0d1b34",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

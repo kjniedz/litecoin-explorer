@@ -173,7 +173,7 @@ function Footer(props: { meta: PageMeta }) {
         ['https://github.com/kjniedz/litecoin-explorer', 'Source code'],
       ],
     ],
-    ['Network', [...CHAIN_SITE_IDS.map((id) => [`/${id}`, SITES[id].name] as [string, string]), ['/', BRAND]]],
+    ['Network', [...CHAIN_SITE_IDS.map((id) => [`/${id}`, SITES[id].name] as [string, string]), ['/', BRAND], ['/wallet/', `${BRAND} Wallet`]]],
     [
       site.name,
       [
@@ -361,6 +361,9 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
                   <a href="/tracker">Payout tracker</a>
                 </div>
               </details>
+              <a href="/wallet/" data-root>
+                Wallet
+              </a>
               <a href="/developers" class={meta.path.startsWith('/developers') || meta.path.startsWith('/pricing') || meta.path.startsWith('/mcp') ? 'on' : ''}>
                 Developers
               </a>
