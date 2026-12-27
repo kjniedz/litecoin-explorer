@@ -538,4 +538,8 @@ a.x-rank:hover { color: #fff; filter: brightness(1.08); }
   .x-hero-search .btn { padding: 10px 16px; }
   .x-addr-h > .idn { width: 36px; height: 36px; }
   .tbl.rich td.a { min-width: 0; }
+  .stat-v .amt { white-space: normal; }
+  .sbars li:has(.x-addr) { grid-template-columns: 132px 1fr 48px; }
+  .x-cols { grid-template-columns: 1fr; }
 }
+.x-sub { font-size: .95rem; margin: 18px 0 10px; }

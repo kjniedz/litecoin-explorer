@@ -138,7 +138,7 @@ export function BalanceChart(props: { pts: [number, number][]; c: ChainConf; mor
   );
 }
 
-const fmtCoins = (v: number) => compactLtc(v * 1e8);
+const fmtCoins = (v: number) => (v === 0 ? '0' : compactLtc(v * 1e8));
 
 // ---------- home cards ----------
 
@@ -426,7 +426,7 @@ export function RichListPage(props: {
           </p>
         </Card>
       ) : null}
-      {props.meta?.dist && page === 1 && (props.meta.dist.tiers.length || props.meta.dist.bands.length) ? <DistCards c={c} dist={props.meta.dist} supply={supply} /> : null}
+      {props.meta?.dist && page === 1 && !(syncing && !rows.length) && (props.meta.dist.tiers.length || props.meta.dist.bands.length) ? <DistCards c={c} dist={props.meta.dist} supply={supply} /> : null}
       {rows.length ? (
         <Card>
           <RichTableX c={c} rows={rows} supply={supply} />
@@ -647,6 +647,28 @@ function colIcon(icon: string | null, insc: InscConf): string | null {
   return null;
 }
 
+export function CollectionCards(props: { rows: CollectionV[]; insc: InscConf }) {
+  return (
+    <div class="x-cols">
+      {props.rows.map((r) => {
+        const icon = colIcon(r.icon, props.insc);
+        return (
+          <a class="x-colcard" href={`/collection/${encodeURIComponent(r.slug)}`}>
+            {icon ? <img src={icon} alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> : <Identicon seed={r.slug} size={56} />}
+            <span>
+              <b>{r.name}</b>
+              <span class="muted small">
+                {r.supply !== null ? `${num(r.supply)} items` : 'collection'}
+                {r.owners !== null ? ` · ${num(r.owners)} owners` : ''}
+              </span>
+            </span>
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
 export function CollectionsPage(props: { c: ChainConf; insc: InscConf; rows: CollectionV[]; live: boolean }) {
   const { c, rows } = props;
   return (
@@ -658,23 +680,7 @@ export function CollectionsPage(props: { c: ChainConf; insc: InscConf; rows: Col
         </p>
       </div>
       {rows.length ? (
-        <div class="x-cols">
-          {rows.map((r) => {
-            const icon = colIcon(r.icon, props.insc);
-            return (
-              <a class="x-colcard" href={`/collection/${encodeURIComponent(r.slug)}`}>
-                {icon ? <img src={icon} alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> : <Identicon seed={r.slug} size={56} />}
-                <span>
-                  <b>{r.name}</b>
-                  <span class="muted small">
-                    {r.supply !== null ? `${num(r.supply)} items` : 'collection'}
-                    {r.owners !== null ? ` · ${num(r.owners)} owners` : ''}
-                  </span>
-                </span>
-              </a>
-            );
-          })}
-        </div>
+        <CollectionCards rows={rows} insc={props.insc} />
       ) : (
         <Card>
           <Empty title="No collections listed yet.">The collection registry did not answer. Please try again in a minute.</Empty>

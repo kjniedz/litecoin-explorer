@@ -6,7 +6,7 @@ import { Card, Copy, Pager, Stat, Time } from '../views/ui';
 import { bytes, compactLtc, date, hashrate, ltcParts, num, shortHash, usd } from '../lib/format';
 import type { ChainConf, InscConf } from './config';
 import { isCoinbase, type InscInfo, type InscItem, type XAddress, type XBlock, type XStats, type XTx } from './source';
-import { BalanceChart, balanceHistory, BigTxCard, BlockRail, dedupeInscriptions, Identicon, InscTiles, MinersCard, QrCode, RICH_PAGE, type BigTxV, type MinerV } from './depth';
+import { BalanceChart, balanceHistory, BigTxCard, BlockRail, dedupeInscriptions, Identicon, InscTiles, MinersCard, QrCode, RICH_PAGE, CollectionCards, type BigTxV, type CollectionV, type MinerV } from './depth';
 
 export function Amt(props: { v: number; t: string; signed?: boolean; unit?: boolean; cls?: string }) {
   const [w, f] = ltcParts(props.v);
@@ -222,7 +222,7 @@ function Search(props: { c: ChainConf }) {
 
 // ---------- home ----------
 
-export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[]; insc: InscItem[] | null; big: BigTxV[] | null; miners: MinerV[] | null }) {
+export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[]; insc: InscItem[] | null; big: BigTxV[] | null; miners: MinerV[] | null; cols?: CollectionV[] }) {
   const { c, stats: s, blocks } = props;
   const latest = blocks[0];
   const span = blocks.length > 1 ? (blocks[0].time - blocks[blocks.length - 1].time) / (blocks.length - 1) : 0;
@@ -269,6 +269,12 @@ export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[];
           ) : (
             <p class="muted">Inscriptions are not available right now.</p>
           )}
+          {props.cols?.length && (folded.shown.length < 6 || !folded.shown.length) ? (
+            <>
+              <h3 class="x-sub">Popular collections</h3>
+              <CollectionCards rows={props.cols.slice(0, 6)} insc={c.insc} />
+            </>
+          ) : null}
         </Card>
       ) : null}
     </>

@@ -177,14 +177,15 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
   try {
     if (p === '/') {
       return await edge(req, ctx, 30, async () => {
-      const [stats, blocks, insc, big, top] = await Promise.all([
+      const [stats, blocks, insc, big, top, cols] = await Promise.all([
         src.stats(),
         src.blocks(undefined, 10),
         c.insc ? inscriptionsOf(c.insc, null, 1, 60, ctx).then((r) => r.items, () => []) : Promise.resolve(null),
         bigOf(deps, chain, 24),
         minersOf(deps, chain, 7),
+        c.insc ? collectionsOf(c, deps, ctx).then((r) => r.rows, () => []) : Promise.resolve([]),
       ]);
-      return page(site, c, deps, '/', c.title, <HomePage c={c} stats={stats} blocks={blocks} insc={insc} big={big} miners={top} />, {
+      return page(site, c, deps, '/', c.title, <HomePage c={c} stats={stats} blocks={blocks} insc={insc} big={big} miners={top} cols={cols} />, {
         hideSearch: true,
         title: c.title,
         description: c.description,
