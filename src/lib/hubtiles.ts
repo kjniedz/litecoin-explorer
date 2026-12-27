@@ -14,13 +14,14 @@ export interface AltSummary {
 }
 
 const FRESH = 120; // seconds a stored summary is served without asking upstream
+// A summary older than 30 minutes is labelled Cached on the hub tile.
 const TIMEOUT = 2500;
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 }
 
-/** Summary for one alt chain: fresh kv copy, else upstream (stored for next time), else the stale copy. */
+/** Summary for one alt chain: a fresh kv copy, else a stale copy (refreshed in the background), else upstream now. */
 export async function altSummary(db: D1Database, id: SiteId, ctx: Ctx): Promise<{ s: AltSummary | null; stale: boolean }> {
   const conf = CHAINS[id];
   if (!conf) return { s: null, stale: false };
@@ -28,12 +29,20 @@ export async function altSummary(db: D1Database, id: SiteId, ctx: Ctx): Promise<
   const prev = (await kvGet<AltSummary>(db, key).catch(() => null))?.v ?? null;
   const now = Math.floor(Date.now() / 1000);
   if (prev && now - prev.at < FRESH) return { s: prev, stale: false };
-  try {
+  const refresh = async (): Promise<AltSummary> => {
     const st = await withTimeout(sourceFor(conf, ctx).stats(), TIMEOUT);
-    const s: AltSummary = { height: st.height, priceUsd: st.priceUsd ?? prev?.priceUsd ?? null, mempool: st.mempoolCount, at: now };
-    ctx.waitUntil(kvSet(db, key, s).catch(() => {}));
-    return { s, stale: false };
+    const s: AltSummary = { height: st.height, priceUsd: st.priceUsd ?? prev?.priceUsd ?? null, mempool: st.mempoolCount, at: Math.floor(Date.now() / 1000) };
+    await kvSet(db, key, s).catch(() => {});
+    return s;
+  };
+  // Stale copy: serve it now and refresh in the background, so a slow upstream never delays the hub.
+  if (prev) {
+    ctx.waitUntil(refresh().catch(() => {}));
+    return { s: prev, stale: now - prev.at > 30 * 60 };
+  }
+  try {
+    return { s: await refresh(), stale: false };
   } catch {
-    return { s: prev, stale: !!prev };
+    return { s: null, stale: false };
   }
 }
