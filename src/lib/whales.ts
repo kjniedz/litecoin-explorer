@@ -24,6 +24,12 @@ export const WHALE_MIN: Record<'ltc' | 'doge', number> = { ltc: 1_000, doge: 10_
 export const KEEP_DAYS = 90;
 /** How far back the first scan reaches. */
 const BACKFILL_DAYS = 3;
+/**
+ * How far back the backfill keeps walking with leftover budget once the head is caught up. The
+ * first deploy only reached BACKFILL_DAYS, which left the flows chart empty before launch day:
+ * existing scan states get their floor lowered to this on the next run.
+ */
+export const HISTORY_DAYS = 30;
 /** Upstream calls per cron run (Litecoin / Blockbook block scans). */
 const LTC_BUDGET = 80;
 const BB_BLOCKS = 30;
@@ -294,6 +300,7 @@ async function scanBlocks(env: Env, src: BlockSource, budget: number) {
   const tip = await src.tip(spend);
   let st = (await kvGet<ScanState>(db, 'whales:scan'))?.v;
   if (!st || !st.head) st = { head: tip - 1, tail: tip, floor: tip - Math.round((BACKFILL_DAYS * 86400) / C.blockSeconds) };
+  st.floor = Math.min(st.floor, historyFloor(tip));
   let blocks = 0;
   let found = 0;
   const run = async (h: number, dir: 1 | -1): Promise<boolean> => {
@@ -317,6 +324,9 @@ async function scanBlocks(env: Env, src: BlockSource, budget: number) {
   await kvSet(db, 'whales:scan', st);
   return { source: 'blocks', tip, ...st, blocks, found, calls: spend.n };
 }
+
+/** Lowest height the backfill should reach for HISTORY_DAYS of coverage. */
+const historyFloor = (tip: number) => tip - Math.round((HISTORY_DAYS * 86400) / C.blockSeconds);
 
 // ---------- Dogecoin via Blockchair ----------
 
@@ -395,8 +405,59 @@ async function scanBlockchair(env: Env) {
   const out = await analyze(db, preps);
   await store(db, out);
   st.head = Math.max(st.head, upTo);
+  // Backfill: once the head is caught up, walk the tail down toward HISTORY_DAYS (one page per hour
+  // so the history costs no more than the live feed).
+  st.floor = Math.min(st.floor, historyFloor(tip));
+  let back = 0;
+  if (rows.length < BC_LIST && st.tail > st.floor && new Date().getUTCMinutes() < 30) {
+    try {
+      const r = await backfillBlockchair(env, st, min);
+      calls += r.calls;
+      back = r.found;
+    } catch (e) {
+      console.warn('whale backfill stopped', String(e).slice(0, 200));
+    }
+  }
   await kvSet(db, 'whales:scan', st);
-  return { source: 'blockchair', tip, ...st, candidates: take.length, found: out.length, calls };
+  return { source: 'blockchair', tip, ...st, candidates: take.length, found: out.length, backfilled: back, calls };
+}
+
+/** One backward page below the tail (newest first), stopping at a block boundary. Moves st.tail. */
+async function backfillBlockchair(env: Env, st: ScanState, min: number): Promise<{ found: number; calls: number }> {
+  let calls = 1;
+  const list = await bcGet<{ hash: string; block_id: number }[]>(env, `/transactions?q=block_id(${st.floor}..${st.tail - 1}),output_total(${min}..)&s=id(desc)&limit=${BC_LIST}`);
+  const rows = (list.data ?? []).filter((r) => r.block_id < st.tail && r.block_id >= st.floor);
+  if (!rows.length) {
+    st.tail = st.floor;
+    return { found: 0, calls };
+  }
+  // A full page may cut its lowest block short: only claim blocks above it.
+  let downTo = rows.length >= BC_LIST ? Math.min(rows[rows.length - 1].block_id + 1, rows[0].block_id) : st.floor;
+  let take = rows.filter((r) => r.block_id >= downTo);
+  const cap = DOGE_DETAIL_CALLS * 10;
+  if (take.length > cap) {
+    const cut = take[cap].block_id;
+    const above = take.filter((r) => r.block_id > cut);
+    if (above.length) (take = above), (downTo = cut + 1);
+    else (take = take.slice(0, cap)), (downTo = cut);
+  }
+  const preps: Prepped[] = [];
+  for (let i = 0; i < take.length; i += 10) {
+    const hs = take.slice(i, i + 10).map((r) => r.hash);
+    calls++;
+    const d = await bcGet<Record<string, BcTxFull>>(env, `/dashboards/transactions/${hs.join(',')}`);
+    for (const h of hs) {
+      const t = d.data?.[h];
+      if (!t || t.transaction.is_coinbase) continue;
+      const okAddr = (o: BcIo) => (o.type === 'nulldata' || !o.recipient || o.recipient.startsWith('d-') ? null : o.recipient);
+      const p = prep({ txid: h, height: t.transaction.block_id, time: bcTime(t.transaction.time), fee: t.transaction.fee, ins: t.inputs.map((x) => [okAddr(x), x.value]), outs: t.outputs.map((x) => [okAddr(x), x.value]) }, min);
+      if (p) preps.push(p);
+    }
+  }
+  const out = await analyze(env.DB, preps);
+  await store(env.DB, out);
+  st.tail = Math.max(st.floor, downTo);
+  return { found: out.length, calls };
 }
 
 // ---------- entry points ----------
@@ -524,7 +585,9 @@ export interface Flows {
   inflow: number;
   outflow: number;
   n: number;
-  buckets: { t: number; inflow: number; outflow: number; n: number }[];
+  /** Earliest time the scanner has covered (null = nothing scanned yet). Buckets before it are unknown, not zero. */
+  coveredFrom: number | null;
+  buckets: { t: number; inflow: number; outflow: number; n: number; scanned: boolean }[];
   entities: FlowEntity[];
 }
 
@@ -539,7 +602,7 @@ export async function exchangeFlows(db: D1Database, range: FlowRange): Promise<F
   const t = now();
   // Whole buckets: the window starts at a bucket edge so the first bar is not a partial one.
   const since = Math.floor((t - span) / bucket) * bucket + bucket;
-  const [tot, bk, ins, outs] = await Promise.all([
+  const [tot, bk, ins, outs, cov] = await Promise.all([
     db.prepare(`SELECT TOTAL(${IN_V}) AS i, TOTAL(${OUT_V}) AS o, COUNT(*) AS n FROM whale_tx WHERE time >= ? AND (${IN_V} > 0 OR ${OUT_V} > 0)`).bind(since).first<{ i: number; o: number; n: number }>(),
     db
       .prepare(`SELECT CAST(time / ? AS INTEGER) * ? AS t, TOTAL(${IN_V}) AS i, TOTAL(${OUT_V}) AS o, COUNT(*) AS n FROM whale_tx WHERE time >= ? AND (${IN_V} > 0 OR ${OUT_V} > 0) GROUP BY 1 ORDER BY 1`)
@@ -553,6 +616,7 @@ export async function exchangeFlows(db: D1Database, range: FlowRange): Promise<F
       .prepare(`SELECT from_entity AS e, MAX(from_name) AS name, TOTAL(amount) AS v, COUNT(*) AS n FROM whale_tx WHERE time >= ? AND from_cat = 'exchange' AND (to_entity IS NULL OR to_entity != from_entity) GROUP BY from_entity`)
       .bind(since)
       .all<{ e: string; name: string; v: number; n: number }>(),
+    coveredFrom(db),
   ]);
   const ents = new Map<string, FlowEntity>();
   const get = (e: string, name: string) => {
@@ -567,7 +631,7 @@ export async function exchangeFlows(db: D1Database, range: FlowRange): Promise<F
   const buckets: Flows['buckets'] = [];
   for (let b = since; b <= t; b += bucket) {
     const r = have.get(b);
-    buckets.push({ t: b, inflow: r?.i ?? 0, outflow: r?.o ?? 0, n: r?.n ?? 0 });
+    buckets.push({ t: b, inflow: r?.i ?? 0, outflow: r?.o ?? 0, n: r?.n ?? 0, scanned: cov !== null && b + bucket > cov });
   }
   return {
     range,
@@ -576,7 +640,68 @@ export async function exchangeFlows(db: D1Database, range: FlowRange): Promise<F
     inflow: tot?.i ?? 0,
     outflow: tot?.o ?? 0,
     n: tot?.n ?? 0,
+    coveredFrom: cov,
     buckets,
     entities: [...ents.values()].sort((a, b) => b.inflow + b.outflow - (a.inflow + a.outflow)),
   };
+}
+
+/**
+ * Earliest time the scanner has covered, approximated by the oldest stored transfer (the scan
+ * state keeps heights, not times). Days before it are unscanned, not quiet.
+ */
+export async function coveredFrom(db: D1Database): Promise<number | null> {
+  const r = await db.prepare('SELECT MIN(time) AS t FROM whale_tx').first<{ t: number | null }>().catch(() => null);
+  return r?.t ?? null;
+}
+
+// ---------- daily archive ----------
+
+export interface WhaleDay {
+  day: string; // YYYY-MM-DD
+  n: number;
+  amount: number; // base units
+  usd: number | null;
+  inflow: number;
+  outflow: number;
+  top: number; // largest single transfer, base units
+}
+
+/** One row per UTC day that has stored transfers, newest first. */
+export async function whaleDays(db: D1Database, limit = 120): Promise<WhaleDay[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT strftime('%Y-%m-%d', time, 'unixepoch') AS day, COUNT(*) AS n, TOTAL(amount) AS amount, TOTAL(usd) AS usd,
+         TOTAL(${IN_V}) AS inflow, TOTAL(${OUT_V}) AS outflow, MAX(amount) AS top
+       FROM whale_tx GROUP BY 1 ORDER BY 1 DESC LIMIT ?`,
+    )
+    .bind(limit)
+    .all<WhaleDay>();
+  return results;
+}
+
+/** Every stored transfer on one UTC day, largest first. */
+export async function whalesOnDay(db: D1Database, d: string, limit = 500): Promise<WhaleRow[]> {
+  const t0 = Date.parse(d + 'T00:00:00Z') / 1000;
+  const { results } = await db.prepare('SELECT * FROM whale_tx WHERE time >= ? AND time < ? ORDER BY amount DESC LIMIT ?').bind(t0, t0 + 86400, limit).all<WhaleRow>();
+  return results;
+}
+
+/** Daily exchange inflow / outflow for one entity over the last `days` (for entity pages). */
+export async function entityFlows(db: D1Database, entity: string, days = 30): Promise<{ t: number; inflow: number; outflow: number; n: number }[]> {
+  const since = Math.floor(now() / 86400) * 86400 - (days - 1) * 86400;
+  const { results } = await db
+    .prepare(
+      `SELECT CAST(time / 86400 AS INTEGER) * 86400 AS t,
+         TOTAL(CASE WHEN to_entity = ?1 AND (from_entity IS NULL OR from_entity != ?1) THEN to_value ELSE 0 END) AS inflow,
+         TOTAL(CASE WHEN from_entity = ?1 AND (to_entity IS NULL OR to_entity != ?1) THEN amount ELSE 0 END) AS outflow,
+         COUNT(*) AS n
+       FROM whale_tx WHERE time >= ?2 AND (from_entity = ?1 OR to_entity = ?1) GROUP BY 1 ORDER BY 1`,
+    )
+    .bind(entity, since)
+    .all<{ t: number; inflow: number; outflow: number; n: number }>();
+  const have = new Map(results.map((r) => [r.t, r]));
+  const out: { t: number; inflow: number; outflow: number; n: number }[] = [];
+  for (let t = since; t <= now(); t += 86400) out.push(have.get(t) ?? { t, inflow: 0, outflow: 0, n: 0 });
+  return out;
 }
