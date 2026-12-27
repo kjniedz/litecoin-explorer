@@ -3,7 +3,7 @@
 // profitability formula, and payout address lookups for the tracker.
 //
 // Sources (all public, no key):
-//   prices      CoinGecko simple/price (free tier)
+//   prices      CoinGecko simple/price (free tier), CoinPaprika for anything it misses
 //   LTC         litecoinspace.org Esplora
 //   DOGE        doge-mainnet-api.nintondo.io Esplora
 //   BELLS, PEP  bells- / pepe-mainnet-api.nintondo.io Esplora
@@ -138,8 +138,35 @@ async function prices(ctx?: Ctx): Promise<Record<string, number>> {
   return out;
 }
 
+/** CoinPaprika ids, the fallback when CoinGecko rate-limits Cloudflare's shared egress IPs. */
+const PAPRIKA: Record<string, string> = {
+  litecoin: 'ltc-litecoin',
+  dogecoin: 'doge-dogecoin',
+  bellscoin: 'bel-bellscoin',
+  'pepecoin-network': 'pepenet-pepecoin',
+  dingocoin: 'dingo-dingocoin',
+  luckycoin: 'lky-luckycoin',
+  junkcoin: 'jkc-junkcoin',
+  shibacoin: 'shic-shibacoin',
+  trumpow: 'trmp-trumpow',
+  craftcoin: 'crc-craftcoin',
+};
+
+async function pricesWithFallback(ctx?: Ctx): Promise<Record<string, number>> {
+  const out = await prices(ctx).catch(() => ({}) as Record<string, number>);
+  const missing = AUX.map((c) => c.gecko).filter((g) => out[g] == null && PAPRIKA[g]);
+  await Promise.all(
+    missing.map(async (g) => {
+      const t = await getJson<{ quotes?: { USD?: { price?: number } } }>(`https://api.coinpaprika.com/v1/tickers/${PAPRIKA[g]}?quotes=USD`, 1800, ctx).catch(() => null);
+      const px = t?.quotes?.USD?.price;
+      if (typeof px === 'number' && px > 0) out[g] = px;
+    }),
+  );
+  return out;
+}
+
 async function buildDash(prev: AuxDash | null, ctx?: Ctx): Promise<AuxDash> {
-  const [px, stats] = await Promise.all([prices(ctx).catch(() => ({}) as Record<string, number>), Promise.allSettled(AUX.map((c) => chainStat(c, ctx)))]);
+  const [px, stats] = await Promise.all([pricesWithFallback(ctx), Promise.allSettled(AUX.map((c) => chainStat(c, ctx)))]);
   const coins = AUX.map((c, i): AuxStat => {
     const old = prev?.coins.find((x) => x.id === c.id);
     const r = stats[i];
