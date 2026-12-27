@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>.ink{fill:#0e1a2e}.inks{stroke:#0e1a2e}.papers{stroke:#fff}.dim{fill:#0e1a2e;fill-opacity:.12}@media (prefers-color-scheme:dark){.ink{fill:#eaf0fa}.inks{stroke:#eaf0fa}.papers{stroke:#0b1426}.dim{fill:#eaf0fa;fill-opacity:.16}}</style>
+  <path class="inks" fill="none" stroke="#0e1a2e" stroke-width="6" stroke-linecap="round" d="M5.5 21V13.5a8 8 0 0 1 8-8H21M43 5.5h7.5a8 8 0 0 1 8 8V21M58.5 43v7.5a8 8 0 0 1-8 8H43M21 58.5h-7.5a8 8 0 0 1-8-8V43"/>
+  <rect class="ink" x="16" y="16" width="32" height="32" rx="8" fill="#0e1a2e"/>
+  <g class="papers" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path d="M38.5 23.5H29.75a4.25 4.25 0 0 0 0 8.5h4.5a4.25 4.25 0 0 1 0 8.5H25.5"/></g>
+</svg>

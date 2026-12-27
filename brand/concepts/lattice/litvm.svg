@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>.ink{fill:#0e1a2e}.inks{stroke:#0e1a2e}.papers{stroke:#fff}.dim{fill:#0e1a2e;fill-opacity:.12}@media (prefers-color-scheme:dark){.ink{fill:#eaf0fa}.inks{stroke:#eaf0fa}.papers{stroke:#0b1426}.dim{fill:#eaf0fa;fill-opacity:.16}}</style>
+  <rect x="4" y="4" width="16" height="14" rx="4" fill="#7366ef"/>
+  <rect x="24" y="4" width="16" height="14" rx="4" fill="#7366ef"/>
+  <rect x="44" y="4" width="16" height="14" rx="4" fill="#7366ef"/>
+  <rect x="4" y="25" width="16" height="14" rx="4" fill="#7366ef"/>
+  <rect x="24" y="25" width="16" height="14" rx="4" fill="#7366ef"/>
+  <rect x="44" y="25" width="16" height="14" rx="4" fill="#7366ef"/>
+  <rect x="4" y="46" width="16" height="14" rx="4" fill="#7366ef"/>
+  <rect x="24" y="46" width="16" height="14" rx="4" fill="#7366ef"/>
+  <rect x="44" y="46" width="16" height="14" rx="4" fill="#7366ef"/>
+  <rect x="36" y="7" width="12" height="8" fill="#7366ef"/>
+  <rect x="16" y="7" width="12" height="8" fill="#7366ef"/>
+  <rect x="7" y="14" width="10" height="15" fill="#7366ef"/>
+  <rect x="16" y="28" width="12" height="8" fill="#7366ef"/>
+  <rect x="36" y="28" width="12" height="8" fill="#7366ef"/>
+  <rect x="47" y="35" width="10" height="15" fill="#7366ef"/>
+  <rect x="36" y="49" width="12" height="8" fill="#7366ef"/>
+  <rect x="16" y="49" width="12" height="8" fill="#7366ef"/>
+</svg>
