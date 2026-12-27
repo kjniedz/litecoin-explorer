@@ -338,6 +338,14 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
                   ))}
                 </div>
               </details>
+              <details class="more">
+                <summary class={meta.path === '/merge-mining' || meta.path === '/calculator' || meta.path === '/tracker' ? 'on' : ''}>Mining</summary>
+                <div class="more-menu">
+                  <a href="/merge-mining">Merge mining</a>
+                  <a href="/calculator">Calculator</a>
+                  <a href="/tracker">Payout tracker</a>
+                </div>
+              </details>
               <a href="/developers" class={meta.path.startsWith('/developers') || meta.path.startsWith('/pricing') || meta.path.startsWith('/mcp') ? 'on' : ''}>
                 Developers
               </a>
