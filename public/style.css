@@ -932,3 +932,30 @@ form.inline, .rank-jump { align-items: stretch; }
   .legal-tbl td { border-bottom: 0; padding: 0; min-width: 0; }
   .legal-tbl td + td { color: var(--muted); }
 }
+/* ---------- LTC/DOGE feature pages: halving, supply, fees, converter, tools, archive (src/views/features.tsx) ---------- */
+.halving-hero { text-align: center; }
+.halving-hero .progress { max-width: 640px; margin: 14px auto 8px; }
+.countdown { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 6px; }
+.cd-cell { display: flex; flex-direction: column; align-items: center; min-width: 76px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.cd-v { font-size: 2.2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--accent); }
+.cd-l { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+@media (max-width: 420px) { .cd-cell { min-width: 64px; padding: 8px; } .cd-v { font-size: 1.6rem; } }
+.tbl tr.row-next td { background: var(--accent-soft); font-weight: 600; }
+.faq .faq-q { border-top: 1px solid var(--line); padding: 10px 0; }
+.faq .faq-q:first-of-type { border-top: 0; }
+.faq .faq-q summary { cursor: pointer; font-weight: 600; }
+.faq .faq-q p { margin: 8px 0 0; color: var(--muted); line-height: 1.55; }
+.convert-form { display: grid; grid-template-columns: 2fr 1.4fr 1fr auto; gap: 10px; align-items: end; }
+.convert-form label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; font-weight: 600; min-width: 0; }
+.convert-form input, .convert-form select { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); min-width: 0; width: 100%; }
+@media (max-width: 640px) { .convert-form { grid-template-columns: 1fr 1fr; } .convert-form label:first-child { grid-column: 1 / -1; } .convert-form .btn { grid-column: 1 / -1; } }
+.convert-out { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 16px 0 6px; overflow-wrap: anywhere; }
+.convert-eq { font-size: 1.6rem; color: var(--muted); }
+.tool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.tool-card { display: block; color: var(--ink); }
+.tool-card:hover { text-decoration: none; border-color: var(--accent-2); }
+.tool-card h2 { font-size: 1.05rem; margin: 0 0 6px; color: var(--accent); }
+details.script { border-top: 1px solid var(--line); padding: 6px 0; }
+details.script summary { cursor: pointer; }
+.flow-gap { fill: var(--chip); }
+span.key.flow-gap { background: var(--chip); border: 1px dashed var(--muted); }

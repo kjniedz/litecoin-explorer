@@ -4,7 +4,7 @@ import { cors } from 'hono/cors';
 import type { Child } from 'hono/jsx';
 import type { AppEnv, Env, Label, RichRow } from './lib/types';
 import { CATEGORIES } from './lib/types';
-import { chain, NotFound, setBlockbooks, setBlockchairKey, setSoChainKey, type Tx } from './lib/chain';
+import { broadcastTx, chain, NotFound, setBlockbooks, setBlockchairKey, setSoChainKey, type Tx } from './lib/chain';
 import { accessHeaders } from './lib/access';
 import { C as COIN, setCoin } from './lib/coin';
 import { classify, isAddress, isTxid, normalizeAddress } from './lib/address';
@@ -23,7 +23,11 @@ import { LIMITS } from './lib/billing';
 import { SITES, type SiteId } from './lib/sites';
 import { SiteAbout } from './views/soon';
 import { whaleRoutes } from './whales-routes';
-import { listWhales, relabelWhales, scanWhales } from './lib/whales';
+import { entityFlows, entityName, listWhales, relabelWhales, scanWhales } from './lib/whales';
+import { featureApi, featurePages, featureSitemap } from './features';
+import { syncDaily } from './lib/daily';
+import { EntityPage } from './views/features';
+import { MwebFlowsCard } from './views/mweb';
 import { WhaleMovesCard } from './views/whales';
 import { NotFoundCard, RetryCard } from './views/ui';
 import { logEvent, requestId } from './lib/health';
@@ -33,7 +37,6 @@ import {
   ApiPage,
   BlockPage,
   BlocksPage,
-  EntityPage,
   HomePage,
   LabelsPage,
   MempoolPage,
@@ -76,6 +79,11 @@ function page(c: C, title: string, body: Child, opts: Partial<PageMeta> = {}, st
 }
 
 const ts = () => Math.floor(Date.now() / 1000);
+
+// Halving, supply, fees, converters, tools, distribution, whale archive and the Dogecoin mining and
+// chart pages (src/features.tsx). Registered first so the Dogecoin handlers answer before the
+// Litecoin-only routes below.
+featurePages(app, page);
 
 // ---------- data helpers ----------
 
@@ -254,17 +262,37 @@ app.get('/rich-list', async (c) => {
 });
 
 app.get('/rich-list.csv', async (c) => {
+  // 10,000 rows: no balance-change subqueries (the CSV does not show them), and an edge copy for 10 minutes.
+  const url = new URL(c.req.url);
+  const key = new Request(`https://csv.internal/${COIN.id}/rich-list.csv${url.search}`);
+  const hit = await caches.default.match(key);
+  if (hit) return new Response(hit.body, hit);
   const { where, binds } = filterSql(c.req.query('filter') ?? '');
-  const rows = await richRows(c.env, where, binds, 10_000, 0);
+  const { results: rows } = await c.env.DB.prepare(
+    `SELECT r.rank, r.address, r.balance, i.tx_count, i.last_active FROM rich_list r LEFT JOIN address_info i ON i.address = r.address ${where} ORDER BY r.rank LIMIT 10000`,
+  )
+    .bind(...binds)
+    .all<{ rank: number; address: string; balance: number; tx_count: number | null; last_active: number | null }>();
   const labels = await labelsFor(c.env.DB, rows.map((r) => r.address));
   const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
   const lines = [`rank,address,balance_${COIN.id},label,category,tx_count,last_active`];
   for (const r of rows) {
     const l = labels.get(r.address)?.[0];
-    lines.push([r.rank, r.address, (r.balance / LITOSHI).toFixed(8), esc(l?.name ?? ''), l?.category ?? '', r.tx_count ?? '', r.last_active ? new Date(r.last_active * 1000).toISOString() : ''].join(','));
+    lines.push([r.rank, r.address, coinsExact(r.balance), esc(l?.name ?? ''), l?.category ?? '', r.tx_count ?? '', r.last_active ? new Date(r.last_active * 1000).toISOString() : ''].join(','));
   }
-  return c.body(lines.join('\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${COIN.slug}-rich-list.csv"` });
+  const res = new Response(lines.join('\n'), {
+    headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${COIN.slug}-rich-list.csv"`, 'cache-control': 'public, max-age=600' },
+  });
+  c.executionCtx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
 });
+
+/** Base units as a decimal coin string. Above 2^53 the last digits of a JS number are not exact, so those decimals are dropped. */
+function coinsExact(v: number): string {
+  const a = Math.abs(v);
+  if (a < 2 ** 53) return (v / LITOSHI).toFixed(8);
+  return (v / LITOSHI).toFixed(Math.max(0, 7 - Math.ceil(Math.log10(a / 2 ** 53))));
+}
 
 app.get('/address/:addr', async (c) => {
   const a = normalizeAddress(c.req.param('addr'));
@@ -376,23 +404,16 @@ app.get('/address/:addr', async (c) => {
 
 const ltcOnly = (c: C) => (COIN.id === 'ltc' ? null : page(c, 'Not found', <MessagePage title="Not available" body={`Mining data is not available for ${COIN.name} yet.`} />, { noindex: true }, 404));
 
-app.get('/tx/push', (c) => {
-  const no = ltcOnly(c);
-  if (no) return no;
-  return page(c, 'Broadcast a transaction', <BroadcastPage />, { noindex: true });
-});
+app.get('/tx/push', (c) => page(c, `Broadcast a ${COIN.name} Transaction`, <BroadcastPage />, { description: `Broadcast a signed ${COIN.name} transaction to the network. Paste the raw hex; nothing is stored.`, crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`], ['Broadcast', `/${COIN.id}/tx/push`]] }));
 
 app.post('/tx/push', async (c) => {
-  const no = ltcOnly(c);
-  if (no) return no;
   const form = await c.req.parseBody();
   const hex = String(form.hex ?? '').trim().replace(/\s+/g, '');
   if (!/^[0-9a-fA-F]{120,400000}$/.test(hex) || hex.length % 2) return page(c, 'Broadcast a transaction', <BroadcastPage hex={hex} error="That is not a raw transaction in hex." />, { noindex: true }, 400);
   if (!(await rateLimit(c.env.DB, 'push:' + (await clientHash(c.req.raw, c.env)), 20, 3600))) return page(c, 'Broadcast a transaction', <BroadcastPage hex={hex} error="Too many broadcasts from your connection. Try later." />, { noindex: true }, 429);
-  const r = await fetch('https://litecoinspace.org/api/tx', { method: 'POST', body: hex, headers: { 'content-type': 'text/plain' }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
-  const text = r ? (await r.text()).trim() : 'The network relay did not answer.';
-  if (r?.ok && /^[0-9a-f]{64}$/.test(text)) return c.redirect(`/tx/${text}`, 303);
-  return page(c, 'Broadcast a transaction', <BroadcastPage hex={hex} error={`Rejected: ${text.slice(0, 300)}`} />, { noindex: true }, 400);
+  const r = await broadcastTx(COIN.id, hex);
+  if (r.ok) return c.redirect(`/tx/${r.txid}`, 303);
+  return page(c, 'Broadcast a transaction', <BroadcastPage hex={hex} error={`Rejected: ${r.error}`} />, { noindex: true }, 400);
 });
 
 app.get('/tx/:id', async (c) => {
@@ -816,27 +837,50 @@ app.get('/entity/:slug', async (c) => {
     .all<Label>();
   if (!results.length) return page(c, 'Not found', <MessagePage title="Entity not found" body="No labels use this entity yet." />, { noindex: true }, 404);
   const addrs = [...new Set(results.map((l) => l.address))].slice(0, 90);
-  const { results: bals } = await c.env.DB.prepare(`SELECT address, balance, rank FROM rich_list WHERE address IN (${addrs.map(() => '?').join(',')})`)
-    .bind(...addrs)
-    .all<{ address: string; balance: number; rank: number }>();
-  const [price, flows] = await Promise.all([
+  const inList = addrs.map(() => '?').join(',');
+  const [{ results: bals }, reserves, price, flows, dayFlows, whales] = await Promise.all([
+    c.env.DB.prepare(`SELECT address, balance, rank FROM rich_list WHERE address IN (${inList})`).bind(...addrs).all<{ address: string; balance: number; rank: number }>(),
+    // Holdings history: the entity's addresses summed per day from the rich list snapshots.
+    c.env.DB.prepare(`SELECT day, TOTAL(balance) AS b FROM rich_daily WHERE address IN (${inList}) AND day >= ? AND rank > 0 GROUP BY day ORDER BY day`)
+      .bind(...addrs, day(ts() - 90 * 86400))
+      .all<{ day: string; b: number }>()
+      .then((r) => r.results)
+      .catch(() => [] as { day: string; b: number }[]),
     chain.prices(c.executionCtx).then((p) => p.USD).catch(() => 0),
     COIN.id === 'ltc' ? flowsForAddresses(c.env.DB, addrs, 15).catch(() => null) : Promise.resolve(null),
+    entityFlows(c.env.DB, slug, 30).catch(() => []),
+    listWhales(c.env.DB, { entity: slug, limit: 10 }).catch(() => []),
   ]);
   const flowLabels = flows?.rows.length ? await labelsFor(c.env.DB, flows.rows.map((f) => f.address).filter((x): x is string => !!x)) : new Map<string, Label[]>();
+  const whaleLabels = await labelsFor(c.env.DB, whales.flatMap((w) => [w.from_addr ?? '', w.to_addr ?? '']).filter(Boolean));
+  const balances = new Map(bals.map((b) => [b.address, b]));
+  const now = bals.reduce((s, b) => s + b.balance, 0) / LITOSHI;
+  const series: [number, number][] = reserves.map((r) => [Date.parse(r.day + 'T00:00:00Z') / 1000, r.b / LITOSHI]);
+  if (series.length) series.push([ts(), now]);
+  const names = [...new Set(results.map((l) => l.name))];
+  // One name for the page even when the entity mixes wallets ("Robinhood hot wallet" + "Robinhood cold wallet" = "Robinhood").
+  const name = names.length === 1 ? names[0] : entityName(results.find((l) => l.status === 'verified')?.name ?? results[0].name, slug);
+  const cat = results[0].category;
+  const mwebName = name;
   return page(
     c,
-    results[0].name,
+    `${name} ${COIN.name} ${cat === 'exchange' || cat === 'custodian' ? 'Reserves and Wallets' : 'Addresses'}`,
     <EntityPage
       slug={slug}
       labels={results}
-      balances={new Map(bals.map((b) => [b.address, b]))}
+      balances={balances}
       price={price}
-      mwebFlows={flows && (flows.totals.in_n || flows.totals.out_n) ? { flows: flows.rows, totals: flows.totals, labels: flowLabels } : null}
+      reserves={series}
+      flows={dayFlows}
+      whales={whales}
+      whaleLabels={whaleLabels}
+      mwebFlows={flows && (flows.totals.in_n || flows.totals.out_n) ? <MwebFlowsCard flows={flows.rows} totals={flows.totals} labels={flowLabels} title={`${mwebName} and MWEB`} /> : null}
     />,
     {
-    description: `${COIN.name} addresses labelled ${results[0].name}.`,
-  });
+      description: `${name}: ${addrs.length} labelled ${COIN.name} address${addrs.length === 1 ? '' : 'es'}${now ? ` holding ${Math.round(now).toLocaleString('en-US')} ${COIN.ticker} in the top 10,000` : ''}, with a 90 day holdings chart and large inflows and outflows.`,
+      crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`], ['Labels', `/${COIN.id}/labels`], [name, `/${COIN.id}/entity/${slug}`]],
+    },
+  );
 });
 
 // ---------- admin ----------
@@ -884,6 +928,13 @@ app.post('/admin/run/:job', async (c) => {
   if (job === 'charts' && COIN.id === 'ltc') return c.json(await warmCharts(Number(c.req.query('n')) || 3));
   if (job === 'whales') return c.json(await scanWhales(c.env));
   if (job === 'whales-relabel') return c.json(await relabelWhales(c.env));
+  if (job === 'whales-backfill') {
+    // Several scan steps in one call, to fill the history faster than the cron does.
+    const out = [];
+    for (let i = 0; i < Math.max(1, Math.min(10, Number(c.req.query('n')) || 3)); i++) out.push(await scanWhales(c.env));
+    return c.json(out);
+  }
+  if (job === 'daily') return c.json(await syncDaily(c.env, true));
   return c.json({ error: 'unknown job' }, 404);
 });
 
@@ -891,6 +942,7 @@ app.post('/admin/run/:job', async (c) => {
 
 const api = new Hono<AppEnv>();
 api.use('*', cors());
+featureApi(api);
 
 const caps = (c: { env: Env }) => (c.env.API_PLAN === 'pro' ? LIMITS.pro : LIMITS.free);
 
@@ -1045,12 +1097,47 @@ api.get('/tx/:id', async (c) => {
 });
 
 api.get('/stats', async (c) => {
-  const [s, dist] = await Promise.all([
+  // Sums split into whole coins and remainders so they stay exact: Dogecoin's top 10,000 hold more
+  // koinu than a signed 64-bit integer (and far more than a JS number) can carry.
+  const parts = [10, 100, 1000, 0].map((n) => (n ? `CASE WHEN rank <= ${n} THEN balance END` : 'balance'));
+  const [s, sums, raw] = await Promise.all([
     getStats(c.env, c.executionCtx),
-    c.env.DB.prepare(DIST_SQL).first<Dist>(),
+    c.env.DB.prepare(`SELECT COUNT(*) AS n, ${parts.map((p, i) => `COALESCE(SUM((${p}) / 100000000), 0) AS w${i}, COALESCE(SUM((${p}) % 100000000), 0) AS f${i}`).join(', ')} FROM rich_list`).first<Record<string, number>>(),
+    kvGet<string>(c.env.DB, 'supply:raw').then((r) => r?.v ?? null).catch(() => null),
   ]);
-  return c.json({ ...s, distribution: dist });
+  const base = (i: number) => BigInt(sums?.[`w${i}`] ?? 0) * 100_000_000n + BigInt(sums?.[`f${i}`] ?? 0);
+  const coins = (b: bigint) => Number(b) / LITOSHI;
+  const top = [0, 1, 2, 3].map(base);
+  const doge = COIN.id === 'doge';
+  // Dogecoin base units go out as strings (exact); Litecoin's fit in a JS number and stay numbers.
+  const unit = (b: bigint) => (doge ? b.toString() : Number(b));
+  const supplyBase = raw && /^\d+(\.\d+)?$/.test(raw) ? decimalToBase(raw) : s?.supply ? BigInt(Math.round(s.supply)) : null;
+  return c.json({
+    ...s,
+    supply: supplyBase === null ? null : unit(supplyBase),
+    supply_coins: supplyBase === null ? null : coins(supplyBase),
+    volume_24h: s ? unit(BigInt(Math.round(s.volume_24h || 0))) : null,
+    volume_24h_coins: s ? (s.volume_24h || 0) / LITOSHI : null,
+    base_unit: doge ? 'koinu (string: values exceed 2^53)' : 'litoshi',
+    distribution: {
+      top10: unit(top[0]),
+      top100: unit(top[1]),
+      top1000: unit(top[2]),
+      top10000: unit(top[3]),
+      n: sums?.n ?? 0,
+      top10_coins: coins(top[0]),
+      top100_coins: coins(top[1]),
+      top1000_coins: coins(top[2]),
+      top10000_coins: coins(top[3]),
+    },
+  });
 });
+
+/** "157337006383.70523312" -> 15733700638370523312n (8 decimals). */
+function decimalToBase(v: string): bigint {
+  const [w, f = ''] = v.split('.');
+  return BigInt(w) * 100_000_000n + BigInt((f + '00000000').slice(0, 8));
+}
 
 api.get('/mweb', async (c) => {
   if (COIN.id !== 'ltc') return c.json({ error: 'no MWEB on this chain' }, 404);
@@ -1134,9 +1221,10 @@ app.get('/sitemap.xml', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT address FROM rich_list ORDER BY rank LIMIT 1000').all<{ address: string }>();
   const { results: ents } = await c.env.DB.prepare(`SELECT DISTINCT entity FROM labels WHERE entity IS NOT NULL AND status != 'hidden' AND category != 'cluster' LIMIT 1000`).all<{ entity: string }>();
   const base = c.env.SITE_URL;
-  const urls = ['/', '/rich-list', '/whales', '/flows', '/labels', '/blocks', '/api', ...(COIN.id === 'ltc' ? ['/mweb', '/mweb/blocks', '/mining', '/mining/pools', '/mempool', ...GRAPHS.map((g) => `/graphs?chart=${g.id}`)] : []), ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
+  const extra = await featureSitemap(c.env).catch(() => [] as string[]);
+  const urls = ['/', '/rich-list', '/whales', '/flows', '/labels', '/blocks', '/mempool', '/api', ...(COIN.id === 'ltc' ? ['/mweb', '/mweb/blocks', '/mining', '/mining/pools', ...GRAPHS.map((g) => `/graphs?chart=${g.id}`)] : []), ...extra, ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
   return c.body(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${base}${u}</loc></url>`).join('')}</urlset>`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${base}${u.replace(/&/g, '&amp;')}</loc></url>`).join('')}</urlset>`,
     200,
     { 'content-type': 'application/xml' },
   );

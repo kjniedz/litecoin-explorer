@@ -992,7 +992,9 @@ export function BroadcastPage(props: { error?: string; hex?: string }) {
     <div class="narrow">
       <div class="page-h">
         <h1>Broadcast a transaction</h1>
-        <p class="muted">Paste a signed raw transaction in hex. It is relayed to the {C.name} network through litecoinspace.org. Nothing is stored here.</p>
+        <p class="muted">
+          Paste a signed raw transaction in hex. It is relayed to the {C.name} network through {C.id === 'ltc' ? 'litecoinspace.org' : "Nintondo's Dogecoin node API"}. Nothing is stored here. <a href="/tools/decode-tx">Decode it first</a> to check the outputs.
+        </p>
       </div>
       <Card>
         <form method="post" action="/tx/push" class="label-form">

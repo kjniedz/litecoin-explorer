@@ -64,7 +64,7 @@ const doge: Coin = {
   whale: 1_000_000_000,
   whaleText: '1B+',
   placeholder: 'D..., A..., 9...',
-  sources: 'SoChain, Blockchair',
+  sources: 'Nintondo, SoChain, Blockchair',
   isAddress: (s) => new RegExp(`^[DA9]${BASE58}{33}$`).test(s),
   normalize: (s) => s.trim(),
   isPrivate: () => false,

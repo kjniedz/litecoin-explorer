@@ -136,7 +136,9 @@ export function whaleRoutes(app: Hono<AppEnv>, api: Hono<AppEnv>, page: PageFn) 
       outflow: x(f.outflow),
       net: x(f.inflow - f.outflow),
       transfers: f.n,
-      buckets: f.buckets.map((b) => ({ t: b.t, inflow: x(b.inflow), outflow: x(b.outflow), net: x(b.inflow - b.outflow), transfers: b.n })),
+      coverage_from: f.coveredFrom,
+      // scanned: false = the whale index had not reached this bucket yet (unknown, not zero).
+      buckets: f.buckets.map((b) => ({ t: b.t, scanned: b.scanned, inflow: b.scanned ? x(b.inflow) : null, outflow: b.scanned ? x(b.outflow) : null, net: b.scanned ? x(b.inflow - b.outflow) : null, transfers: b.scanned ? b.n : null })),
       exchanges: f.entities.map((e) => ({ entity: e.entity, name: e.name, inflow: x(e.inflow), outflow: x(e.outflow), net: x(e.inflow - e.outflow), transfers_in: e.n_in, transfers_out: e.n_out })),
       note: `Transfers of ${whaleMin()}+ ${COIN.ticker} to or from labelled exchange wallets only.`,
     });

@@ -258,6 +258,14 @@ function FlowChart(props: { f: Flows }) {
           const x = (i * bw + bw * 0.15).toFixed(1);
           const w = Math.max(1, bw * 0.7).toFixed(1);
           const n = b.inflow - b.outflow;
+          if (!b.scanned) {
+            return (
+              <g>
+                <title>{`${label(b.t)}: not scanned yet (before the whale index starts)`}</title>
+                <rect x={x} y={(mid - 3).toFixed(1)} width={w} height="6" class="flow-gap" />
+              </g>
+            );
+          }
           const title = b.n ? `${label(b.t)}: ${cl(b.inflow)} in, ${cl(b.outflow)} out, net ${n > 0 ? '+' : ''}${cl(n)} ${C.ticker}` : `${label(b.t)}: none`;
           return (
             <g>
@@ -272,7 +280,14 @@ function FlowChart(props: { f: Flows }) {
       <figcaption class="chart-axis muted small">
         <span>{label(bs[0].t)}</span>
         <span>
-          <span class="key" style="background:var(--neg)" /> into exchanges · <span class="key" style="background:var(--pos)" /> out of exchanges · peak {compactLtc(max)} {C.ticker}
+          <span class="key" style="background:var(--neg)" /> into exchanges · <span class="key" style="background:var(--pos)" /> out of exchanges
+          {bs.some((b) => !b.scanned) ? (
+            <>
+              {' '}
+              · <span class="key flow-gap" /> not scanned yet
+            </>
+          ) : null}{' '}
+          · peak {compactLtc(max)} {C.ticker}
         </span>
         <span>{label(bs[bs.length - 1].t)}</span>
       </figcaption>
