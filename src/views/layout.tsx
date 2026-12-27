@@ -27,7 +27,7 @@ export interface PageMeta {
   hideSearch?: boolean; // the page has its own hero search (family site home pages)
 }
 
-const ASSET_V = '21';
+const ASSET_V = '22';
 const BRAND = 'ScryptScan';
 
 /**

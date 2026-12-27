@@ -26,6 +26,7 @@ import './views/litvm';
 import { esploraSearchHits } from './esplora';
 import { miningRoute, MINING_PATHS } from './views/mining-hub';
 import { altsAdmin, altsScheduled, ALTS_CRON, HOURLY_CRON } from './alts';
+import { altSummary } from './lib/hubtiles';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
@@ -251,8 +252,11 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   const p = url.pathname;
   if (p === '/mcp' || p === '/mcp/') return mcpFetch(req, env, ctx);
   if (p === '/') {
-    const coins = await Promise.all(COIN_IDS.map((id) => hubCoin(env, id, ctx)));
-    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} />, { jsonld: ORG_LD(env), title: 'Scrypt Chain Explorers: Litecoin, Dogecoin, Bellscoin, Pepecoin, Dingocoin' });
+    const [coins, alts] = await Promise.all([
+      Promise.all(COIN_IDS.map((id) => hubCoin(env, id, ctx))),
+      Promise.all((['bells', 'pep', 'dingo'] as const).map(async (id) => ({ id, ...(await altSummary(env.DB_LTC, id, ctx)) }))),
+    ]);
+    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} alts={alts} />, { jsonld: ORG_LD(env), title: 'Scrypt Chain Explorers: Litecoin, Dogecoin, Bellscoin, Pepecoin, Dingocoin' });
   }
   if (p === '/search') return hubSearch(env, (url.searchParams.get('q') ?? '').trim(), ctx);
   if (MINING_PATHS.includes(p)) return miningRoute(p, url, { db: env.DB_LTC, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });

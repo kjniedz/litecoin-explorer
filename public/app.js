@@ -84,12 +84,29 @@
     }, 15000);
   }
 
-  // Close the "More" menu on outside click or Escape.
+  // Small status toast ("Copied"), announced to screen readers.
+  var toastEl = null, toastT = 0;
+  function toast(msg) {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.className = 'toast';
+      toastEl.setAttribute('role', 'status');
+      toastEl.setAttribute('aria-live', 'polite');
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = msg;
+    toastEl.classList.add('on');
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { toastEl.classList.remove('on'); }, 1600);
+  }
+
+  // Close the "More" menus and QR popovers on outside click or Escape.
+  var POPS = 'details.more[open], details.qr-pop[open]';
   document.addEventListener('click', function (e) {
-    document.querySelectorAll('details.more[open]').forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute('open'); });
+    document.querySelectorAll(POPS).forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute('open'); });
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') document.querySelectorAll('details.more[open]').forEach(function (d) { d.removeAttribute('open'); });
+    if (e.key === 'Escape') document.querySelectorAll(POPS).forEach(function (d) { d.removeAttribute('open'); });
   });
 
   document.addEventListener('click', function (e) {
@@ -99,10 +116,15 @@
     var copy = t.closest('[data-copy]');
     if (copy) {
       navigator.clipboard.writeText(copy.getAttribute('data-copy')).then(function () {
+        if (!copy.dataset.orig) copy.dataset.orig = copy.innerHTML;
         copy.classList.add('ok');
-        copy.textContent = '✓';
-        setTimeout(function () { copy.classList.remove('ok'); copy.textContent = '⧉'; }, 1200);
-      });
+        copy.innerHTML = copy.querySelector('svg')
+          ? '<svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+          : '\u2713';
+        toast('Copied');
+        clearTimeout(copy._t);
+        copy._t = setTimeout(function () { copy.classList.remove('ok'); copy.innerHTML = copy.dataset.orig; }, 1400);
+      }, function () { toast('Copy failed: select the text instead'); });
       return;
     }
 
@@ -173,6 +195,12 @@
     var cross = document.createElement('div'); cross.className = 'tc-cross';
     var tip = document.createElement('div'); tip.className = 'tc-tip';
     plot.appendChild(cross); plot.appendChild(tip);
+    // one dot per line series, riding the line under the crosshair
+    var dots = d.s.map(function (s) {
+      if (!s.y) return null;
+      var el = document.createElement('div'); el.className = 'tc-dot'; el.style.color = 'var(--' + s.c + ')';
+      plot.appendChild(el); return el;
+    });
     function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     function show(clientX) {
       var r = plot.getBoundingClientRect();
@@ -182,13 +210,20 @@
       var i = Math.abs(d.p[lo] - f) <= Math.abs(d.p[hi] - f) ? lo : hi;
       var x = d.p[i] * r.width;
       cross.style.left = x + 'px'; cross.style.display = 'block';
+      d.s.forEach(function (s, k) {
+        var el = dots[k];
+        if (!el) return;
+        var y = s.y[i];
+        if (y === null || y === undefined) { el.style.display = 'none'; return; }
+        el.style.left = x + 'px'; el.style.top = y * r.height + 'px'; el.style.display = 'block';
+      });
       var h = '<b>' + esc(d.t[i]) + '</b>';
       d.s.forEach(function (s) { h += '<div><i class="key" style="background:var(--' + s.c + ')"></i><span>' + esc(s.n) + '</span><span>' + esc(s.v[i]) + '</span></div>'; });
       tip.innerHTML = h; tip.style.display = 'block';
       var w = tip.offsetWidth;
       tip.style.left = (x + 12 + w > r.width ? Math.max(0, x - 12 - w) : x + 12) + 'px';
     }
-    function hide() { cross.style.display = 'none'; tip.style.display = 'none'; }
+    function hide() { cross.style.display = 'none'; tip.style.display = 'none'; dots.forEach(function (el) { if (el) el.style.display = 'none'; }); }
     plot.addEventListener('mousemove', function (e) { show(e.clientX); });
     plot.addEventListener('mouseleave', hide);
     plot.addEventListener('touchstart', function (e) { show(e.touches[0].clientX); }, { passive: true });
@@ -199,7 +234,7 @@
   // "/" focuses search
   document.addEventListener('keydown', function (e) {
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
-      var s = document.querySelector('.search input');
+      var s = document.querySelector('[data-hero-search]') || document.querySelector('.search input');
       if (s) { e.preventDefault(); s.focus(); }
     }
   });

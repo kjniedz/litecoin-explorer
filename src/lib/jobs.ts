@@ -1,6 +1,7 @@
 import type { Env, NetStats } from './types';
 import { chain, type Ctx } from './chain';
 import { kvGet, kvSet } from './kv';
+import { recordStats } from './history';
 import { day } from './format';
 import { C } from './coin';
 import { indexMweb } from './mwebflow';
@@ -417,6 +418,7 @@ export async function refreshStats(env: Env): Promise<NetStats> {
     } catch {}
   }
   await kvSet(env.DB, 'stats', s);
+  await recordStats(env.DB, s).catch((e) => console.error('stats history', String(e)));
   return s;
 }
 
