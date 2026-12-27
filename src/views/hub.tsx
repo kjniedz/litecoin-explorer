@@ -159,7 +159,7 @@ export function HubSearchPage(props: { q: string; hits: HubHit[]; coins: { coin:
 
 /** Browser view of /mcp: how to connect, and the live tool list. */
 export function McpPage(props: { url: string; tools: { name: string; title?: string; description?: string; inputSchema: { properties?: Record<string, Record<string, unknown>>; required?: string[] } }[] }) {
-  const cfg = JSON.stringify({ mcpServers: { 'scrypt-explorer': { type: 'http', url: props.url } } }, null, 2);
+  const cfg = JSON.stringify({ mcpServers: { 'scryptscan': { type: 'http', url: props.url } } }, null, 2);
   return (
     <>
       <section class="hero">
@@ -173,7 +173,7 @@ export function McpPage(props: { url: string; tools: { name: string; title?: str
           Server URL: <code>{props.url}</code>
         </p>
         <p class="muted small">Claude: Settings, Connectors, Add custom connector, paste the URL. Claude Code:</p>
-        <pre class="code">{`claude mcp add --transport http scrypt-explorer ${props.url}`}</pre>
+        <pre class="code">{`claude mcp add --transport http scryptscan ${props.url}`}</pre>
         <p class="muted small">Other clients (JSON config):</p>
         <pre class="code">{cfg}</pre>
       </Card>

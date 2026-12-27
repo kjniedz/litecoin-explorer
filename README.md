@@ -1,4 +1,4 @@
-# Scrypt Explorer (Litecoin and Dogecoin)
+# ScryptScan (Litecoin and Dogecoin)
 
 Rich lists, open address label registries and block explorers for the Scrypt chains. One Cloudflare Worker (Hono, server-rendered JSX) serves every chain, each with its own D1 database:
 
@@ -6,7 +6,7 @@ Rich lists, open address label registries and block explorers for the Scrypt cha
 - `/ltc/...`: Litecoin (`DB_LTC`, `migrations/`)
 - `/doge/...`: Dogecoin (`DB_DOGE`, `migrations-doge/`)
 
-Live: https://litecoin-explorer.kyleniedz99.workers.dev (old root Litecoin URLs redirect to `/ltc/...`; the old dogecoin-explorer Worker redirects to `/doge/...`).
+Live: https://scryptscan.com (the workers.dev address redirects here; old root Litecoin URLs redirect to `/ltc/...`; the old dogecoin-explorer Worker redirects to `/doge/...`).
 
 `src/worker.tsx` is the entry: it picks the coin from the first path segment, runs the per-coin app (`src/index.tsx`) inside an AsyncLocalStorage coin context (`src/lib/ctx.ts`), and rewrites root-relative links in the HTML to carry the `/{coin}` prefix. Per-coin settings (ticker, address formats, units, supply cap) live in `src/lib/coin.ts`; chain data adapters in `src/lib/chain.ts`. Adding a chain = a `Coin` entry, a `DB_<ID>` binding, and its migrations.
 

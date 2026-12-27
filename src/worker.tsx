@@ -32,7 +32,7 @@ const ASSETS = new Set(['style.css', 'app.js', 'favicon.svg', 'favicon-doge.svg'
 
 const root = (env: RootEnv) => env.SITE_URL.replace(/\/$/, '');
 const dbFor = (env: RootEnv, id: CoinId): D1Database => (env as unknown as Record<string, D1Database>)[`DB_${id.toUpperCase()}`];
-const hubName = (env: RootEnv) => env.HUB_NAME || 'Scrypt Explorer';
+const hubName = (env: RootEnv) => env.HUB_NAME || 'ScryptScan';
 
 function coinLinks(env: RootEnv, on?: CoinId) {
   return COIN_IDS.map((id) => ({ id, name: COINS[id].name, url: `/${id}`, on: id === on }));
@@ -232,6 +232,12 @@ export default {
   async fetch(req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response> {
     if (env.REDIRECT_TO) return redirectTo(`${env.REDIRECT_TO.replace(/\/$/, '')}/${env.REDIRECT_COIN ?? 'doge'}`, req);
     const url = new URL(req.url);
+    // One public address: the workers.dev URL and www send visitors to SITE_URL. /mcp keeps answering
+    // on every host so MCP clients configured with the old URL keep working.
+    const canon = new URL(root(env));
+    if (url.hostname !== canon.hostname && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1' && url.pathname !== '/mcp') {
+      return redirectTo(canon.origin, req);
+    }
     const first = url.pathname.split('/')[1];
     const id = coinById(first) ? (first as CoinId) : null;
     if (id) return coinFetch(id, req, env, ctx);

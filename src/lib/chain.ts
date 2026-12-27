@@ -102,7 +102,7 @@ export async function cachedFetch(url: string, o: FetchOpts): Promise<string> {
   const hit = await cache.match(key);
   if (hit) return hit.text();
   const res = await fetch(url, {
-    headers: { accept: o.text ? 'text/plain' : 'application/json', 'user-agent': 'scrypt-explorer/1.0', ...o.headers },
+    headers: { accept: o.text ? 'text/plain' : 'application/json', 'user-agent': 'scryptscan/1.0', ...o.headers },
     signal: AbortSignal.timeout(o.timeout ?? 10_000),
   });
   if (res.status === 400 || res.status === 404) throw new NotFound(await res.text());

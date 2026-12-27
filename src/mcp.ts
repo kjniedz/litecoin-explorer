@@ -15,7 +15,7 @@ export const MCP_VERSION = '0.1.0';
 /** In-process call to /{coin}/api/v1{path}. Supplied by worker.tsx (runs the per-coin app in its context). */
 export type ApiCall = (coin: CoinId, path: string) => Promise<{ status: number; body: any }>;
 
-const INSTRUCTIONS = `Scrypt Explorer: rich lists, address labels and block explorer data for the Scrypt chains (${COIN_IDS.map((id) => `${COINS[id].name} = "${id}"`).join(', ')}).
+const INSTRUCTIONS = `ScryptScan: rich lists, address labels and block explorer data for the Scrypt chains (${COIN_IDS.map((id) => `${COINS[id].name} = "${id}"`).join(', ')}).
 Rules for using these numbers:
 - Amounts are in whole coins (LTC, DOGE) unless a field name ends in _litoshi or _koinu (base units, 1 coin = 100,000,000).
 - Rich list ranks 1-1,000 refresh hourly and 1,001-10,000 daily; rich_list.updated_at says when. Address balances from the address tool are live from the chain.
@@ -83,7 +83,7 @@ export interface McpContext {
 
 export function buildServer(ctx: McpContext): McpServer {
   const { site, api } = ctx;
-  const server = new McpServer({ name: 'scrypt-explorer', title: 'Scrypt Explorer', version: MCP_VERSION, websiteUrl: site }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'scryptscan', title: 'ScryptScan', version: MCP_VERSION, websiteUrl: site }, { instructions: INSTRUCTIONS });
 
   const tool = <S extends z.ZodRawShape>(name: string, title: string, description: string, inputSchema: S, fn: (args: z.infer<z.ZodObject<S>>) => Promise<Result>) =>
     server.registerTool(name, { title, description, inputSchema, annotations: { title, ...READ } }, (async (args: z.infer<z.ZodObject<S>>) => {

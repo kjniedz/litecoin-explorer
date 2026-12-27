@@ -7,7 +7,7 @@ import { indexMweb } from './mwebflow';
 import { warmCharts } from './space';
 import { accessHeaders } from './access';
 
-const UA = { 'user-agent': 'scrypt-explorer/1.0', accept: 'application/json' };
+const UA = { 'user-agent': 'scryptscan/1.0', accept: 'application/json' };
 const now = () => Math.floor(Date.now() / 1000);
 
 // ---------- rich list ----------
@@ -69,7 +69,7 @@ async function fromSoChainHtml(pages: number): Promise<RichIn[]> {
   const net = C.sochain.toLowerCase();
   for (let p = 1; p <= pages; p++) {
     const res = await fetch(`https://sochain.com/${net}/rich-list${p > 1 ? `?page=${p}` : ''}`, {
-      headers: { 'user-agent': 'Mozilla/5.0 (compatible; scrypt-explorer/1.0)' },
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; scryptscan/1.0)' },
     });
     if (!res.ok) break;
     const html = await res.text();

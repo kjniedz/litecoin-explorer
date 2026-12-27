@@ -6,6 +6,10 @@
   "compatibility_flags": ["nodejs_compat"],
   "account_id": "4443bdbbbe27478e0ab205bc81a954ad",
   "workers_dev": true,
+  "routes": [
+    { "pattern": "scryptscan.com", "custom_domain": true },
+    { "pattern": "www.scryptscan.com", "custom_domain": true }
+  ],
   "observability": { "enabled": true },
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
@@ -28,20 +32,21 @@
     "crons": ["*/5 * * * *", "7 * * * *"]
   },
   "vars": {
-    "HUB_NAME": "Scrypt Explorer",
-    "SITE_NAME": "Scrypt Explorer",
-    "SITE_URL": "https://litecoin-explorer.kyleniedz99.workers.dev"
+    "HUB_NAME": "ScryptScan",
+    "SITE_NAME": "ScryptScan",
+    "SITE_URL": "https://scryptscan.com"
   },
   "env": {
     // The old Dogecoin-only Worker: redirects everything to the combined site's /doge/...
     "dogecoin": {
       "name": "dogecoin-explorer",
       "workers_dev": true,
+      "routes": [],
       "d1_databases": [],
       "triggers": { "crons": [] },
       "vars": {
-        "SITE_URL": "https://litecoin-explorer.kyleniedz99.workers.dev",
-        "REDIRECT_TO": "https://litecoin-explorer.kyleniedz99.workers.dev",
+        "SITE_URL": "https://scryptscan.com",
+        "REDIRECT_TO": "https://scryptscan.com",
         "REDIRECT_COIN": "doge"
       }
     }
