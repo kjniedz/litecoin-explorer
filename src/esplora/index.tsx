@@ -11,7 +11,8 @@ import { AboutText, AddressInscPage, AddressPage, ApiDocs, BlockPage, BlocksPage
 import * as alts from '../alts';
 import { auxPrice } from '../lib/aux';
 import { unitsStr, unitsToCoins } from '../lib/units';
-import { RetryCard } from '../views/ui';
+import { NotFoundCard, RetryCard } from '../views/ui';
+import { logEvent, requestId } from '../lib/health';
 import {
   CollectionPage,
   CollectionsPage,
@@ -465,17 +466,18 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
 
     // Static files and anything else: let the family fallback decide (404 page).
     if (p.includes('.') || p.startsWith('/notify')) return null;
-    return notFound(site, c, deps, p, 'There is nothing at this address.');
+    return page(site, c, deps, p, 'Not found', <NotFoundCard site={c.id} body={`There is no ${site.name} page at this address. Search the ${c.name} chain, or try one of these.`} placeholder={`Search ${c.name}: address, tx or block`} />, { noindex: true }, 404);
   } catch (e) {
     if (e instanceof NotFound) return notFound(site, c, deps, p, `Nothing on the ${c.name} chain matches that.`);
-    console.error('esplora', c.id, p, String(e));
+    const rid = requestId(req);
+    logEvent('page_error', { request_id: rid, chain: c.id, path: p, error: String(e) }, 'error');
     return page(
       site,
       c,
       deps,
       p,
       'Data source unavailable',
-      <RetryCard status={503} retry={p + url.search} body={<>{site.name} reads {c.name} data from {c.sources}, and it did not answer in time. Nothing is wrong with your request; it usually clears within a minute.</>} />,
+      <RetryCard status={503} requestId={rid} retry={p + url.search} body={<>{site.name} reads {c.name} data from {c.sources}, and it did not answer in time. Nothing is wrong with your request; it usually clears within a minute.</>} />,
       { noindex: true },
       503,
     );

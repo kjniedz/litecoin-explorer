@@ -3,6 +3,7 @@
 import { FamilyGrid, notifyNote, NotifyResult, registerChain, renderSite } from './soon';
 import { origin, type Site } from '../lib/sites';
 import { Card, HeroBand, SignupForm, StatTile } from './ui';
+import { tfetch } from '../lib/health';
 
 const TESTNET = 'https://explorer.testnet.liteforge.zeeve.net';
 
@@ -28,7 +29,7 @@ async function cachedJson<T>(url: string, ttl: number, ctx: ExecutionContext): P
   const hit = await cache.match(key);
   if (hit) return hit.json<T>().catch(() => null);
   try {
-    const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+    const r = await tfetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
     if (!r.ok) return null;
     const body = await r.text();
     ctx.waitUntil(cache.put(key, new Response(body, { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ttl}` } })));

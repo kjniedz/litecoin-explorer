@@ -28,6 +28,11 @@ import { miningRoute, MINING_PATHS } from './views/mining-hub';
 import { altsAdmin, altsScheduled, ALTS_CRON, HOURLY_CRON } from './alts';
 import { altSummary } from './lib/hubtiles';
 import { auxPrice } from './lib/aux';
+import { cronJob, flushHealth, hasPendingHealth, logEvent, readStatus, requestId, runProbes, safeUrl, statusJson, type StatusReport } from './lib/health';
+import { headHandlers, nonce, secure } from './lib/security';
+import { markBody, INK } from './lib/marks';
+import { BrandPage, ContactPage, PrivacyPage, StatusPage, TermsPage, humansTxt, securityTxt } from './views/trust';
+import { NotFoundCard, RetryCard } from './views/ui';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
@@ -37,6 +42,12 @@ export interface RootEnv extends Omit<Env, 'DB'> {
   /** Redirect-only deployment (the old Dogecoin Worker): send everything to REDIRECT_TO/{REDIRECT_COIN}/... */
   REDIRECT_TO?: string;
   REDIRECT_COIN?: string;
+  /** Public contact address for /contact, /privacy and security.txt. Unset = GitHub only. */
+  CONTACT_EMAIL?: string;
+  /** Cloudflare Web Analytics site token; the beacon renders only when set (src/lib/security.ts).
+   *  CF_BEACON_TOKEN_<SITE> overrides it for one site. */
+  CF_BEACON_TOKEN?: string;
+  // GSC_VERIFY_<SITE> and BING_VERIFY_<SITE> (HUB, LTC, DOGE, BELLS, PEP, DINGO, LITVM) are read by name.
 }
 
 /** Files in public/, served at the root for every coin. */
@@ -113,18 +124,23 @@ class Linker {
   }
 }
 
-function rewrite(res: Response, cur: Site, url: URL): Response {
+function rewrite(res: Response, cur: Site, url: URL, env?: RootEnv, n?: string): Response {
   const fixed = resolveLink(res.headers.get('location'), false, cur, url);
   if (fixed) {
     res = new Response(res.body, res);
     res.headers.set('location', fixed);
   }
   if (!(res.headers.get('content-type') ?? '').includes('text/html')) return res;
-  return new HTMLRewriter()
+  const rw = new HTMLRewriter()
     .on('a[href]', new Linker('href', cur, url))
     .on('link[href]', new Linker('href', cur, url))
-    .on('form[action]', new Linker('action', cur, url))
-    .transform(res);
+    .on('form[action]', new Linker('action', cur, url));
+  // Script nonce for the CSP, search engine verification metas and the analytics beacon.
+  if (env && n) {
+    const h = headHandlers(env as unknown as Record<string, unknown>, cur.id, n);
+    rw.on('script', h.script).on('head', h.head).on('body', h.body);
+  }
+  return rw.transform(res);
 }
 
 async function coinFetch(id: CoinId, req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response> {
@@ -297,6 +313,8 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
     return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} alts={alts} />, { jsonld: ORG_LD(env), title: 'Scrypt Chain Explorers: Litecoin, Dogecoin, Bellscoin, Pepecoin, Dingocoin' });
   }
   if (p === '/search') return hubSearch(env, (url.searchParams.get('q') ?? '').trim(), ctx);
+  const trust = await trustFetch(req, env, ctx, p);
+  if (trust) return trust;
   if (MINING_PATHS.includes(p)) return miningRoute(p, url, { db: env.DB_LTC, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
   const site = await siteFetch(req, env, ctx, p);
   if (site) return site;
@@ -304,7 +322,7 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
     return new Response(`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /pay/\nDisallow: /pricing/checkout\nDisallow: /admin/\nDisallow: /api/key\nSitemap: ${root(env)}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
   }
   if (p === '/sitemap-site.xml') {
-    const urls = ['/', '/about', '/developers', '/pricing', '/mcp', ...MINING_PATHS].map((u) => `<url><loc>${root(env)}${u}</loc></url>`).join('');
+    const urls = ['/', '/about', '/developers', '/pricing', '/mcp', ...MINING_PATHS, ...TRUST_PATHS].map((u) => `<url><loc>${root(env)}${u}</loc></url>`).join('');
     return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
   }
   if (p === '/sitemap.xml') {
@@ -312,6 +330,71 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
     return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${items}</sitemapindex>`, { headers: { 'content-type': 'application/xml' } });
   }
   return null;
+}
+
+// ---------- trust pages: terms, privacy, contact, status, brand ----------
+
+/** Hub pages every chain domain links to from its footer (and redirects to). */
+const TRUST_PATHS = ['/terms', '/privacy', '/contact', '/status', '/brand'];
+
+/** Status report, edge cached for 30 seconds so a busy status page costs a handful of D1 reads. */
+async function getStatus(env: RootEnv, ctx: ExecutionContext): Promise<StatusReport> {
+  const key = new Request('https://status.internal/v1');
+  const hit = await caches.default.match(key).catch(() => undefined);
+  if (hit) return hit.json<StatusReport>();
+  const r = await readStatus({ ltc: env.DB_LTC, doge: env.DB_DOGE, alts: env.DB_ALTS });
+  ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(r), { headers: { 'cache-control': 'public, max-age=30' } })).catch(() => {}));
+  return r;
+}
+
+async function statusApi(env: RootEnv, ctx: ExecutionContext): Promise<Response> {
+  const r = await getStatus(env, ctx);
+  return Response.json(statusJson(r, root(env)), { status: r.status === 'down' ? 503 : 200, headers: { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=30' } });
+}
+
+/** Files and redirects every family domain answers the same way. */
+function wellKnown(p: string, host: string, env: RootEnv): Response | null {
+  const text = (body: string) => new Response(body, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+  if (p === '/.well-known/security.txt') return text(securityTxt(host, env.CONTACT_EMAIL));
+  if (p === '/security.txt') return new Response(null, { status: 301, headers: { location: '/.well-known/security.txt' } });
+  if (p === '/humans.txt') return text(humansTxt());
+  return null;
+}
+
+async function trustFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: string): Promise<Response | null> {
+  const crumbs = (name: string): [string, string][] => [['Home', '/'], [name, p]];
+  if (p === '/terms') return hubPage(env, p, 'Terms of use', <TermsPage />, { description: 'Terms of use for the ScryptScan explorers, JSON API, API Pro and MCP server: acceptable use, no warranty, not financial advice.', crumbs: crumbs('Terms') });
+  if (p === '/privacy') return hubPage(env, p, 'Privacy policy', <PrivacyPage analytics={Object.keys(env).some((k) => k.startsWith('CF_BEACON_TOKEN'))} email={env.CONTACT_EMAIL} />, { description: 'What the ScryptScan explorers collect (no cookies, no trackers), how long it is kept and how to reach us.', crumbs: crumbs('Privacy') });
+  if (p === '/contact') return hubPage(env, p, 'Contact', <ContactPage email={env.CONTACT_EMAIL} />, { description: 'Contact ScryptScan: bug reports, label corrections, API Pro payments, press and security reports.', crumbs: crumbs('Contact') });
+  if (p === '/brand') return hubPage(env, p, 'Brand kit', <BrandPage />, { description: 'ScryptScan brand kit: logo downloads, colors, naming rules and the not-affiliated statement for every explorer in the family.', crumbs: crumbs('Brand') });
+  if (p === '/press' || p === '/media') return permanent('/brand', req);
+  if (p === '/status') {
+    const r = await getStatus(env, ctx);
+    const res = hubPage(env, p, 'Status', <StatusPage r={r} />, { description: 'Live status of the ScryptScan explorers: every upstream data source, scheduled job and database, with last success times.', crumbs: crumbs('Status') });
+    res.headers.set('cache-control', 'no-cache');
+    return res;
+  }
+  if (p === '/api/v1/status') return statusApi(env, ctx);
+  const mark = p.match(/^\/brand\/mark-(hub|ltc|doge|bells|pep|dingo|litvm)(-dark)?\.svg$/);
+  if (mark) {
+    const dark = !!mark[2];
+    const body = markBody(mark[1] as SiteId, dark ? { ink: INK.dark, paper: '#0b1426' } : { ink: INK.light, paper: '#ffffff' });
+    return new Response(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512">${body}</svg>\n`, {
+      headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' },
+    });
+  }
+  return null;
+}
+
+// ---------- errors ----------
+
+/** Last-resort page for an exception nothing else caught: the design system's retry card with a request id. */
+function errorPage(site: Site, env: RootEnv, url: URL, rid: string, api: boolean): Response {
+  if (api) return Response.json({ error: 'server error', request_id: rid }, { status: 500, headers: { 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
+  const body = <RetryCard status={500} requestId={rid} title="Something went wrong" retry={url.pathname + url.search} body="This page hit an unexpected error on our side. Trying again usually works; if it keeps happening, let us know with the request id below." />;
+  const meta: PageMeta = { title: 'Error', path: url.pathname, site: site.name, brand: site.name, siteUrl: origin(site.id), rootUrl: site.id === 'hub' ? root(env) : origin(site.id), hub: true, siteId: site.id, coins: coinLinks(env, site.id === 'hub' ? undefined : site.id), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, noindex: true };
+  const html = '<!doctype html>' + String(<Layout meta={meta}>{body}</Layout>);
+  return new Response(html, { status: 500, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
 // ---------- site pages and API Pro ----------
@@ -438,17 +521,7 @@ async function hubRoute(req: Request, env: RootEnv, ctx: ExecutionContext, url: 
     env,
     url.pathname,
     'Page not found',
-    <div class="narrow center msg-card">
-      <h1>Page not found</h1>
-      <p class="muted">There is no page at this address. Search any chain for an address, transaction, block or label.</p>
-      <form class="msg-search" action="/search" method="get" role="search">
-        <input name="q" type="search" placeholder="Address, tx, block or label" aria-label="Search all chains" />
-        <button class="btn" type="submit">Search</button>
-      </form>
-      <p>
-        <a href="/">Back to {hubName(env)}</a>
-      </p>
-    </div>,
+    <NotFoundCard site="hub" body="There is no page at this address. Search every chain for an address, transaction, block or label, or try one of these." placeholder="Search any chain: address, tx, block or label" />,
     { noindex: true },
     404,
   );
@@ -462,6 +535,8 @@ async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: Execution
   const p = url.pathname;
   if (p === '/mcp' || p === '/mcp/') return mcpFetch(req, env, ctx);
   if (p === '/api/key') return (await siteFetch(req, env, ctx, p))!;
+  if (p === '/api/v1/status') return statusApi(env, ctx);
+  if (TRUST_PATHS.includes(p) || p === '/press') return permanent(originFrom('hub', url.hostname, url.port) + (p === '/press' ? '/brand' : p), req);
   if (p === '/developers' || p === '/pricing' || p.startsWith('/pricing/') || p.startsWith('/pay/')) {
     return permanent(originFrom('hub', url.hostname, url.port) + p + url.search, req);
   }
@@ -482,6 +557,35 @@ async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: Execution
   return res;
 }
 
+async function route(req: Request, env: RootEnv, ctx: ExecutionContext, url: URL, n: string): Promise<Response> {
+  if (env.REDIRECT_TO) return redirectTo(`${env.REDIRECT_TO.replace(/\/$/, '')}${env.REDIRECT_COIN ? `/${env.REDIRECT_COIN}` : ''}`, req);
+  const m = siteForHost(url.hostname);
+  if (url.protocol === 'http:' && !/localhost$|^127\./.test(url.hostname)) {
+    const to = new URL(url);
+    to.protocol = 'https:';
+    return Response.redirect(to.toString(), 301);
+  }
+  // Bellscoin / Pepecoin / Dingocoin data jobs (src/alts), on any host, behind ADMIN_TOKEN.
+  if (url.pathname.startsWith('/admin/alts/')) return (await altsAdmin(req, env.DB_ALTS, env.ADMIN_TOKEN))!;
+  if (!m) {
+    // workers.dev and other hosts: /mcp keeps answering so MCP clients set up with the old URL work.
+    if (url.pathname === '/mcp') return mcpFetch(req, env, ctx);
+    return redirectTo(origin('hub'), req);
+  }
+  if (!m.canonical) return redirectTo(origin(m.site.id), req);
+  const known = wellKnown(url.pathname, url.host, env);
+  if (known) return known;
+  let res: Response;
+  try {
+    res = m.site.id === 'hub' ? await hubRoute(req, env, ctx, url) : await chainRoute(m.site, req, env, ctx, url);
+  } catch (e) {
+    const rid = requestId(req);
+    logEvent('unhandled', { request_id: rid, site: m.site.id, method: req.method, url: safeUrl(req.url), error: String(e), stack: e instanceof Error ? e.stack?.split('\n').slice(0, 5).join(' | ') : undefined }, 'error');
+    res = errorPage(m.site, env, url, rid, url.pathname.startsWith('/api/') || url.pathname === '/mcp');
+  }
+  return rewrite(res, m.site, url, env, n);
+}
+
 function permanent(to: string, req: Request): Response {
   const status = req.method === 'GET' || req.method === 'HEAD' ? 301 : 308;
   return new Response(null, { status, headers: { location: to, 'cache-control': 'public, max-age=3600' } });
@@ -489,35 +593,31 @@ function permanent(to: string, req: Request): Response {
 
 export default {
   async fetch(req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response> {
-    if (env.REDIRECT_TO) return redirectTo(`${env.REDIRECT_TO.replace(/\/$/, '')}${env.REDIRECT_COIN ? `/${env.REDIRECT_COIN}` : ''}`, req);
     const url = new URL(req.url);
-    const m = siteForHost(url.hostname);
-    if (url.protocol === 'http:' && !/localhost$|^127\./.test(url.hostname)) {
-      url.protocol = 'https:';
-      return Response.redirect(url.toString(), 301);
+    const n = nonce();
+    try {
+      return secure(await route(req, env, ctx, url, n), url, n);
+    } finally {
+      // Upstream health seen during this request (throttled; usually a no-op).
+      if (hasPendingHealth() && env.DB_LTC) ctx.waitUntil(flushHealth(env.DB_LTC));
     }
-    // Bellscoin / Pepecoin / Dingocoin data jobs (src/alts), on any host, behind ADMIN_TOKEN.
-    if (url.pathname.startsWith('/admin/alts/')) return (await altsAdmin(req, env.DB_ALTS, env.ADMIN_TOKEN))!;
-    if (!m) {
-      // workers.dev and other hosts: /mcp keeps answering so MCP clients set up with the old URL work.
-      if (url.pathname === '/mcp') return mcpFetch(req, env, ctx);
-      return redirectTo(origin('hub'), req);
-    }
-    if (!m.canonical) return redirectTo(origin(m.site.id), req);
-    const res = m.site.id === 'hub' ? await hubRoute(req, env, ctx, url) : await chainRoute(m.site, req, env, ctx, url);
-    return rewrite(res, m.site, url);
   },
 
   async scheduled(event: ScheduledController, env: RootEnv, ctx: ExecutionContext) {
     if (env.REDIRECT_TO) return;
     // Alts crawl has its own cron (and so its own subrequest budget); nothing else runs on it.
-    if (event.cron === ALTS_CRON) return ctx.waitUntil(altsScheduled(env.DB_ALTS, event.cron).catch((e) => console.error('alts crawl', String(e))));
-    if (event.cron === HOURLY_CRON) ctx.waitUntil(altsScheduled(env.DB_ALTS, event.cron).catch((e) => console.error('alts hourly', String(e))));
-    if (event.cron === '*/5 * * * *') ctx.waitUntil(sweepInvoices(billing(env, ctx)).catch((e) => console.error('invoice sweep', String(e))));
+    // Every job runs through cronJob (src/lib/health.ts) so /status shows its last run and outcome.
+    const db = env.DB_LTC;
+    const quiet = () => {}; // cronJob already logged the failure as structured JSON
+    if (event.cron === ALTS_CRON) return ctx.waitUntil(cronJob(db, 'alts-crawl', () => altsScheduled(env.DB_ALTS, event.cron)).catch(quiet));
+    if (event.cron === HOURLY_CRON) ctx.waitUntil(cronJob(db, 'alts-hourly', () => altsScheduled(env.DB_ALTS, event.cron)).catch(quiet));
+    if (event.cron === '*/5 * * * *') {
+      ctx.waitUntil(cronJob(db, 'invoices', () => sweepInvoices(billing(env, ctx))).catch(quiet));
+      ctx.waitUntil(cronJob(db, 'probes', () => runProbes(db)).catch(quiet));
+    }
+    const slot = event.cron === HOURLY_CRON ? 'hourly' : '5min';
     ctx.waitUntil(
-      Promise.allSettled(COIN_IDS.map((id) => asCoin(env, id, (e) => coinScheduled(e, event.cron)))).then((r) =>
-        r.forEach((x, i) => x.status === 'rejected' && console.error('scheduled', COIN_IDS[i], String(x.reason))),
-      ),
+      Promise.allSettled(COIN_IDS.map((id) => cronJob(db, `${id}-${slot}`, () => asCoin(env, id, (e) => coinScheduled(e, event.cron))))).then(() => (hasPendingHealth() ? flushHealth(db) : undefined)),
     );
   },
 } satisfies ExportedHandler<RootEnv>;

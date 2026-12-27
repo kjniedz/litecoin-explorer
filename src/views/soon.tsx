@@ -3,7 +3,7 @@
 // explorer it gets a landing page, an About page and an email list for launch news.
 import type { Child } from 'hono/jsx';
 import { Layout, Logo, type PageMeta } from './layout';
-import { Card, HeroBand, SignupForm } from './ui';
+import { Card, HeroBand, NotFoundCard, SignupForm } from './ui';
 import { CHAIN_SITE_IDS, origin, SITES, type Site, type SiteId } from '../lib/sites';
 
 export interface SiteDeps {
@@ -183,5 +183,5 @@ export async function chainSiteFetch(site: Site, req: Request, ctx: ExecutionCon
     return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
   }
   if (p === '/search') return new Response(null, { status: 302, headers: { location: `${deps.hubUrl}/search${url.search}` } });
-  return renderSite(site, deps, p, 'Not found', <div class="narrow center"><h1>Page not found</h1><p><a href="/">{site.name} home</a></p></div>, { noindex: true }, 404);
+  return renderSite(site, deps, p, 'Not found', <NotFoundCard site={site.id} search={site.id !== 'litvm'} body={`There is no ${site.name} page at this address.`} placeholder={`Search ${site.chain}: address, tx or block`} />, { noindex: true }, 404);
 }

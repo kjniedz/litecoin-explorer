@@ -724,7 +724,7 @@ export function AddressHeader(props: {
 // ---------- error, skeleton ----------
 
 /** Friendly card for upstream failures: what happened, the status, and a retry link. */
-export function RetryCard(props: { status?: number; title?: string; body?: Child; retry: string; home?: string }) {
+export function RetryCard(props: { status?: number; title?: string; body?: Child; retry: string; home?: string; requestId?: string }) {
   return (
     <section class="retry-card" role="alert">
       <span class="retry-ic">
@@ -740,7 +740,54 @@ export function RetryCard(props: { status?: number; title?: string; body?: Child
           Home
         </a>
       </div>
-      {props.status ? <p class="small muted">Status {props.status}{props.status >= 500 ? ', upstream error' : ''}</p> : null}
+      {props.status ? <p class="small muted">Status {props.status}{props.status === 500 ? ', server error' : props.status > 500 ? ', upstream error' : ''}</p> : null}
+      {props.requestId ? (
+        <p class="small muted">
+          Request id <code class="mono">{props.requestId}</code>. Include it if you <a href="/contact" data-hub>report the problem</a>.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** Most visited pages per site, for 404 pages. Paths are local to that site. */
+export const POPULAR: Record<string, [string, string][]> = {
+  hub: [['/ltc', 'Litecoin explorer'], ['/doge', 'Dogecoin explorer'], ['/merge-mining', 'Merge mining'], ['/developers', 'API docs'], ['/status', 'Status'], ['/about', 'About']],
+  ltc: [['/rich-list', 'Rich list'], ['/blocks', 'Latest blocks'], ['/mempool', 'Mempool and fees'], ['/whales', 'Whale alert'], ['/mweb', 'MWEB'], ['/labels', 'Address labels']],
+  doge: [['/rich-list', 'Rich list'], ['/blocks', 'Latest blocks'], ['/mempool', 'Mempool'], ['/whales', 'Whale alert'], ['/labels', 'Address labels'], ['/api', 'API']],
+  bells: [['/blocks', 'Latest blocks'], ['/rich-list', 'Rich list'], ['/top-txs', 'Top transactions'], ['/collections', 'Collections'], ['/stats', 'Stats'], ['/api', 'API']],
+  pep: [['/blocks', 'Latest blocks'], ['/rich-list', 'Rich list'], ['/top-txs', 'Top transactions'], ['/collections', 'Collections'], ['/stats', 'Stats'], ['/api', 'API']],
+  dingo: [['/blocks', 'Latest blocks'], ['/rich-list', 'Rich list'], ['/top-txs', 'Top transactions'], ['/miners', 'Miners'], ['/stats', 'Stats'], ['/api', 'API']],
+  litvm: [['/', 'LitVM overview'], ['/about', 'About LitVMScan']],
+};
+
+/** 404 card: what happened, a search box for this site, and the most visited pages. */
+export function NotFoundCard(props: { site: string; title?: string; body?: Child; placeholder?: string; search?: boolean }) {
+  const links = POPULAR[props.site] ?? POPULAR.hub;
+  return (
+    <section class="retry-card msg-card nf-card">
+      <span class="retry-ic">
+        <Icon name="search" size={22} />
+      </span>
+      <p class="nf-code small muted">404</p>
+      <h1>{props.title ?? 'Page not found'}</h1>
+      <p class="muted">{props.body ?? 'There is no page at this address. It may have moved, or the link has a typo.'}</p>
+      {props.search === false ? null : (
+        <form class="msg-search" action="/search" method="get" role="search">
+          <label class="sr-only" for="nf-q">
+            Search
+          </label>
+          <input id="nf-q" name="q" type="search" placeholder={props.placeholder ?? 'Address, transaction, block or label'} autocomplete="off" spellcheck={false} />
+          <button class="btn" type="submit">
+            Search
+          </button>
+        </form>
+      )}
+      <nav class="nf-links" aria-label="Popular pages">
+        {links.map(([href, label]) => (
+          <a href={href}>{label}</a>
+        ))}
+      </nav>
     </section>
   );
 }

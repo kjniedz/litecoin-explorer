@@ -4,6 +4,7 @@
 // TTLs for moving data (tip, mempool, addresses) and long ones for confirmed blocks and transactions.
 import { coinsToUnits } from '../lib/units';
 import type { ChainConf, InscConf } from './config';
+import { tfetch } from '../lib/health';
 
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 
@@ -137,7 +138,7 @@ async function get(bases: string[], path: string, o: GetOpts): Promise<string> {
     }
     let res: Response;
     try {
-      res = await fetch(base + path, {
+      res = await tfetch(base + path, {
         method: o.post ? 'POST' : 'GET',
         body: o.post,
         headers: { accept: o.text ? 'text/plain' : 'application/json', 'user-agent': 'scryptscan/1.0 (+https://scryptscan.com)', ...(o.post ? { 'content-type': 'application/json' } : {}) },
