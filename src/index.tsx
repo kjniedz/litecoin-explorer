@@ -376,8 +376,9 @@ app.get('/tx/:id', async (c) => {
     if (e instanceof NotFound) {
       // maybe it is a block hash
       try {
-        await chain.block(id, c.executionCtx);
-        return c.redirect(`/block/${id}`);
+        // A 64-digit id can parse as a height upstream, so the block must really have this hash.
+        const b = await chain.block(id, c.executionCtx);
+        if (b.id === id) return c.redirect(`/block/${id}`);
       } catch {}
       if (COIN.id === 'ltc') {
         // MWEB kernel and output ids are 64 hex too
@@ -397,7 +398,9 @@ app.get('/block/:id', async (c) => {
   try {
     const ps = chain.blockPageSize;
     const start = Math.max(0, Math.floor((Number(c.req.query('start')) || 0) / ps) * ps);
-    const block = await chain.block(/^\d+$/.test(id) ? id : id.toLowerCase(), c.executionCtx);
+    const isHeight = /^\d{1,10}$/.test(id);
+    const block = await chain.block(isHeight ? id : id.toLowerCase(), c.executionCtx);
+    if (!isHeight && block.id !== id.toLowerCase()) throw new NotFound();
     const first = COIN.id === 'ltc' && start === 0;
     const [txs, tip, price, mb, summary, audit] = await Promise.all([
       chain.blockTxs(block.id, start, c.executionCtx),
@@ -936,7 +939,9 @@ api.get('/search', async (c) => {
 api.get('/block/:id', async (c) => {
   const id = c.req.param('id');
   try {
-    const block = await chain.block(/^\d+$/.test(id) ? id : id.toLowerCase(), c.executionCtx);
+    const isHeight = /^\d{1,10}$/.test(id);
+    const block = await chain.block(isHeight ? id : id.toLowerCase(), c.executionCtx);
+    if (!isHeight && block.id !== id.toLowerCase()) throw new NotFound();
     return c.json(block);
   } catch (e) {
     if (e instanceof NotFound) return c.json({ error: 'not found' }, 404);

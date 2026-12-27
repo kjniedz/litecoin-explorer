@@ -413,6 +413,10 @@ export default {
     if (env.REDIRECT_TO) return redirectTo(`${env.REDIRECT_TO.replace(/\/$/, '')}${env.REDIRECT_COIN ? `/${env.REDIRECT_COIN}` : ''}`, req);
     const url = new URL(req.url);
     const m = siteForHost(url.hostname);
+    if (url.protocol === 'http:' && !/localhost$|^127\./.test(url.hostname)) {
+      url.protocol = 'https:';
+      return Response.redirect(url.toString(), 301);
+    }
     if (!m) {
       // workers.dev and other hosts: /mcp keeps answering so MCP clients set up with the old URL work.
       if (url.pathname === '/mcp') return mcpFetch(req, env, ctx);

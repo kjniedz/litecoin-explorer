@@ -169,7 +169,7 @@ function Footer(props: { meta: PageMeta }) {
         ['/developers', 'API docs'],
         ['/pricing', 'API Pro'],
         ['/mcp', 'MCP server'],
-        ['/ltc/tx/push', 'Broadcast a transaction'],
+        ['/ltc/tx/push', 'Broadcast a Litecoin tx'],
         ['https://github.com/kjniedz/litecoin-explorer', 'Source code'],
       ],
     ],
