@@ -450,7 +450,7 @@ function balanceFmt(pts: [number, number][]) {
   const lo = Math.min(...ys), hi = Math.max(...ys);
   const narrow = hi > 0 && (hi - lo) / hi < 0.02;
   const d = hi - lo >= 100 ? 0 : hi - lo >= 1 ? 2 : 4;
-  return narrow ? (y: number) => `${y.toLocaleString('en-US', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d })} ${C.ticker}` : (y: number) => `${compactLtc(y * LITOSHI)} ${C.ticker}`;
+  return narrow ? (y: number) => `${y.toLocaleString('en-US', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d })} ${C.ticker}` : (y: number) => (y === 0 ? `0 ${C.ticker}` : `${compactLtc(y * LITOSHI)} ${C.ticker}`);
 }
 
 export function AddressPage(props: {
