@@ -8,6 +8,7 @@ import { indexMweb } from './mwebflow';
 import { warmCharts } from './space';
 import { accessHeaders } from './access';
 import { pruneWhales, relabelWhales, scanWhales, whaleScanDue } from './whales';
+import { snapshotToday, syncDaily } from './daily';
 
 const UA = { 'user-agent': 'scryptscan/1.0', accept: 'application/json' };
 const now = () => Math.floor(Date.now() / 1000);
@@ -37,7 +38,11 @@ async function fromSoChainApi(env: Env, pages: number): Promise<RichIn[]> {
         rows: { address: string; balance: string; delta_24h?: string; delta_7d?: string; tx_count: number; received: string; sent: string; first_seen: { time: number } | null; last_seen: { time: number } | null }[];
       };
     };
-    if (p === 1 && j.data.supply) await kvSet(env.DB, 'supply', coins(j.data.supply));
+    if (p === 1 && j.data.supply) {
+      await kvSet(env.DB, 'supply', coins(j.data.supply));
+      // The exact decimal string too: Dogecoin's supply in koinu is past 2^53 and loses digits as a number.
+      await kvSet(env.DB, 'supply:raw', j.data.supply);
+    }
     if (!j.data.rows?.length) break;
     for (const r of j.data.rows)
       out.push({
@@ -472,6 +477,11 @@ export async function runScheduled(env: Env, cron: string): Promise<void> {
     if (whaleScanDue(env)) console.log('whales', await scanWhales(env).catch((e) => String(e)));
   }
   if (cron === '7 * * * *') console.log('whales relabel', await relabelWhales(env).catch((e) => String(e)));
+  if (cron === '7 * * * *') {
+    // Daily history: SoChain's daily series every 6 hours (self-throttled), today's row from our stats hourly.
+    console.log('daily', await syncDaily(env).catch((e) => String(e)));
+    await snapshotToday(env, (await kvGet<NetStats>(env.DB, 'stats'))?.v ?? null).catch((e) => console.error('daily snapshot', String(e)));
+  }
   if (cron === '7 * * * *' && new Date().getUTCHours() === 3) {
     await env.DB.prepare('DELETE FROM rich_daily WHERE day < ?').bind(day(now() - 400 * 86400)).run();
     await pruneWhales(env).catch((e) => console.error('whale prune failed', String(e)));
