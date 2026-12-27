@@ -140,6 +140,15 @@ function ThemeButton() {
   );
 }
 
+/** Trust pages on the hub, linked from every site's footer (src/views/trust.tsx). */
+const TRUST_LINKS: [string, string][] = [
+  ['/status', 'Status'],
+  ['/terms', 'Terms'],
+  ['/privacy', 'Privacy'],
+  ['/contact', 'Contact'],
+  ['/brand', 'Brand kit'],
+];
+
 /** Footer links that only exist on the hub About page, so they always go to the hub (data-hub). */
 const HUB_ONLY = new Set(['/about#faq', '/about#donate']);
 
@@ -239,6 +248,13 @@ function Footer(props: { meta: PageMeta }) {
             </nav>
           ))}
         </div>
+        <nav class="foot-legal small" aria-label="Legal and status">
+          {TRUST_LINKS.map(([href, label]) => (
+            <a href={href} data-hub>
+              {label}
+            </a>
+          ))}
+        </nav>
         <div class="foot-bottom small muted">
           <span>
             © {year} {site.name}. An independent explorer, not affiliated with, endorsed by or connected to {site.owners}. Labels are community submitted; verify before relying on them.

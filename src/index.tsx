@@ -25,7 +25,8 @@ import { SiteAbout } from './views/soon';
 import { whaleRoutes } from './whales-routes';
 import { listWhales, relabelWhales, scanWhales } from './lib/whales';
 import { WhaleMovesCard } from './views/whales';
-import { RetryCard } from './views/ui';
+import { NotFoundCard, RetryCard } from './views/ui';
+import { logEvent, requestId } from './lib/health';
 import {
   AddressPage,
   AdminPage,
@@ -1141,13 +1142,18 @@ app.get('/sitemap.xml', async (c) => {
   );
 });
 
-app.notFound((c) => (c.req.path.startsWith('/api/') ? c.json({ error: 'not found' }, 404) : page(c, 'Not found', <MessagePage title="Page not found" body="Try searching for an address, transaction, block or label." />, { noindex: true }, 404)));
+app.notFound((c) =>
+  c.req.path.startsWith('/api/')
+    ? c.json({ error: 'not found' }, 404)
+    : page(c, 'Not found', <NotFoundCard site={COIN.id} body={`There is no ${COIN.name} page at this address. Search for an address, transaction, block or label, or try one of these.`} placeholder={`Search ${COIN.name}: address, tx, block or label`} />, { noindex: true }, 404),
+);
 
 app.onError((err, c) => {
-  console.error('error', c.req.url, err);
-  if (c.req.path.startsWith('/api/')) return c.json({ error: 'upstream or server error' }, 502);
+  const id = requestId(c.req.raw);
   const u = new URL(c.req.url);
-  return page(c, 'Data source busy', <RetryCard status={502} retry={u.pathname + u.search} body={`The ${COIN.name} data source did not answer in time. Nothing is wrong with the page you asked for; try again in a few seconds.`} />, { noindex: true }, 502);
+  logEvent('page_error', { request_id: id, chain: COIN.id, path: u.pathname, error: String(err), stack: err instanceof Error ? err.stack?.split('\n').slice(0, 4).join(' | ') : undefined }, 'error');
+  if (c.req.path.startsWith('/api/')) return c.json({ error: 'upstream or server error', request_id: id }, 502);
+  return page(c, 'Data source busy', <RetryCard status={502} requestId={id} retry={u.pathname + u.search} body={`The ${COIN.name} data source did not answer in time. Nothing is wrong with the page you asked for; try again in a few seconds.`} />, { noindex: true }, 502);
 });
 
 /** The per-coin app. src/worker.tsx mounts it under /{coin} with that coin's env and context. */
