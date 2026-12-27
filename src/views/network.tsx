@@ -51,7 +51,7 @@ export function DifficultyCard(props: { d: DiffAdj; compact?: boolean }) {
   const d = props.d;
   const blockMin = d.timeAvg / 60000;
   return (
-    <Card title="Difficulty adjustment" right={<a href="/graphs?chart=hashrate">Hashrate &amp; difficulty →</a>}>
+    <Card title="Difficulty adjustment" right={<a href="/graphs/hashrate">Hashrate &amp; difficulty →</a>}>
       <div class="progress" title={`${pct(d.progressPercent, 1)} of the epoch`}>
         <i style={`width:${Math.min(100, d.progressPercent).toFixed(1)}%`} />
       </div>
@@ -408,7 +408,7 @@ export function MiningPage(props: {
             <Unavailable what="Pool ranking" />
           )}
         </Card>
-        <Card title="Hashrate, 3 months" right={<a href="/graphs?chart=hashrate&range=1y">More →</a>}>
+        <Card title="Hashrate, 3 months" right={<a href="/graphs/hashrate">More →</a>}>
           {props.hr ? <TimeChart s={props.hr.hr} lines={[{ key: 'hashrate', name: 'Hashrate', color: 's1' }]} fmt={hashrate} height={200} label="Network hashrate" /> : <Unavailable what="Hashrate" />}
         </Card>
       </div>
@@ -416,14 +416,14 @@ export function MiningPage(props: {
         <Card title="Latest blocks" right={<a href="/blocks">All blocks →</a>}>
           <MinedBlocks blocks={props.blocks.slice(0, 10)} />
         </Card>
-        <Card title="Difficulty adjustments" right={<a href="/graphs?chart=difficulty">Chart →</a>}>
+        <Card title="Difficulty adjustments" right={<a href="/graphs/difficulty">Chart →</a>}>
           <AdjustmentsTable rows={props.adjustments.slice(0, 10)} />
         </Card>
       </div>
       <Card title="More mining graphs">
         <p class="graph-links">
           {GRAPHS.filter((g) => g.group === 'Mining').map((g) => (
-            <a class="chip" href={`/graphs?chart=${g.id}`}>
+            <a class="chip" href={`/graphs/${g.id}`}>
               {g.name}
             </a>
           ))}
@@ -527,7 +527,7 @@ export function PoolsPage(props: { pools: PoolsStats | null; range: string }) {
             <Card title="Share of blocks" cls="sticky">
               <ShareBars rows={poolShareRows(p)} />
               <p class="small">
-                <a href={`/graphs?chart=dominance`}>Pool dominance over time →</a>
+                <a href="/graphs/dominance">Pool dominance over time →</a>
               </p>
             </Card>
           </div>
@@ -669,26 +669,147 @@ export const GRAPH_TEXT: Record<GraphId, string> = {
   txrate: 'Rate of new transactions entering the mempool, in virtual bytes per second.',
 };
 
+/** Per-chart SEO copy: a unique title, meta description and an explainer under each chart. */
+export const GRAPH_SEO: Record<GraphId, { title: string; description: string; about: string[] }> = {
+  hashrate: {
+    title: 'Litecoin Hashrate Chart: Network Hash Rate History',
+    description: 'Litecoin network hashrate history, estimated from block times and difficulty: daily averages over ranges up to all time.',
+    about: [
+      'Hashrate is the number of Scrypt hashes per second that miners point at Litecoin. Nobody reports it directly: it is estimated from how fast blocks arrive at the current difficulty, so short ranges are noisy and daily averages are the useful line.',
+      'A rising hashrate means more machines are securing the chain and attacks cost more. Because Dogecoin and the smaller Scrypt coins are merge-mined with Litecoin, most of this hashrate also secures those chains at the same time.',
+    ],
+  },
+  difficulty: {
+    title: 'Litecoin Difficulty Chart and Adjustment History',
+    description: 'Litecoin mining difficulty over time with every retarget: how much each 2,016-block adjustment moved difficulty and when the next one is due.',
+    about: [
+      'Difficulty sets how hard it is to find a valid block. Litecoin retargets every 2,016 blocks (about 3.5 days at 2.5 minutes per block) so that blocks keep arriving near the 2.5 minute target whatever the hashrate does.',
+      'Each step on the chart is one retarget. The table lists the most recent adjustments with their size; a positive change means blocks came faster than target over the last period because hashrate grew.',
+    ],
+  },
+  dominance: {
+    title: 'Litecoin Mining Pool Dominance Over Time',
+    description: 'Share of Litecoin blocks found by each mining pool over time, so you can see how concentrated Litecoin hashrate is and how it shifts between pools.',
+    about: [
+      'Each band is one pool share of the blocks found in the period, identified from coinbase tags and payout addresses. The seven largest pools in the range are shown and the rest are grouped as Other.',
+      'Pool share is a proxy for hashrate concentration. A pool above 50% could in principle reorganize recent blocks, so watching this chart is the simplest decentralization check for Litecoin and every chain merge-mined with it.',
+    ],
+  },
+  fees: {
+    title: 'Litecoin Block Fees Chart: Total Fees per Block',
+    description: 'Average total transaction fees paid per Litecoin block over time, in LTC, showing how much of miner income comes from fees rather than the block subsidy.',
+    about: [
+      'Every Litecoin block pays its miner the block subsidy plus the fees of the transactions inside it. This chart shows the fee part, averaged per block, so spikes mark periods of heavy demand for block space.',
+      'Fees matter more after each halving, because the subsidy shrinks while fees do not. Compare this chart with block rewards to see the share of miner revenue that fees make up.',
+    ],
+  },
+  rewards: {
+    title: 'Litecoin Block Rewards Chart: Subsidy and Fees per Block',
+    description: 'Average Litecoin miner reward per block (subsidy plus fees) over time. The steps are the halvings at blocks 840,000, 1,680,000 and 2,520,000.',
+    about: [
+      'The block reward is the new coins a miner may create (the subsidy) plus fees. Litecoin started at 50 LTC per block and halves the subsidy every 840,000 blocks: 25 LTC from block 840,000, 12.5 LTC from 1,680,000 and 6.25 LTC from 2,520,000.',
+      'The next halving, to 3.125 LTC, happens at block 3,360,000. The supply approaches 84 million LTC but never quite reaches it.',
+    ],
+  },
+  'fee-rates': {
+    title: 'Litecoin Fee Rates Chart: litoshi per vByte in Mined Blocks',
+    description: 'Fee rates actually paid in mined Litecoin blocks, as percentiles in litoshi per virtual byte, to see what it took to get confirmed over time.',
+    about: [
+      'Fee rate is the fee divided by the transaction virtual size (vbytes), the number miners sort by when they fill a block. Each line is a percentile of the rates paid inside the blocks of the period.',
+      'The lowest percentile shows the cheapest fee that still got in. When it sits at the minimum relay fee (1 litoshi per vbyte in Litecoin Core), blocks had spare room and any standard fee confirmed in the next block.',
+    ],
+  },
+  sizes: {
+    title: 'Litecoin Block Size Chart: Size and Weight per Block',
+    description: 'Average Litecoin block size on disk and virtual size (weight / 4) over time, a direct measure of how full Litecoin blocks are.',
+    about: [
+      'Since SegWit activated on Litecoin in 2017, block capacity is measured in weight units: up to 4 million per block, or 1 million virtual bytes. Size on disk can exceed 1 MB because witness data counts at a quarter of its bytes.',
+      'MWEB data travels in a separate extension block, so peg-ins and private MWEB transfers do not crowd out regular transactions here.',
+    ],
+  },
+  health: {
+    title: 'Litecoin Block Health: Mined vs Expected Blocks',
+    description: 'How closely each mined Litecoin block matched the block the mempool predicted, as a percentage. Low scores flag missing or unexpected transactions.',
+    about: [
+      'Block health compares each mined block with the template a node would have built from its own mempool at that moment. 100% means the miner included exactly the expected transactions.',
+      'Small dips are normal (propagation delays, transactions a pool accelerated). Repeated low scores from one pool can mean it filters transactions or mines from a stale template.',
+    ],
+  },
+  mempool: {
+    title: 'Litecoin Mempool Chart: Pending Transactions by Fee Rate',
+    description: 'Size of the Litecoin mempool over time, stacked by fee rate band, showing backlogs of unconfirmed transactions and what fee clears them.',
+    about: [
+      'The mempool holds valid transactions waiting for a block. Each colored band is the virtual size waiting at a fee rate range, so a tall chart means a backlog and the top bands show who pays to jump the queue.',
+      'At about one 1 million vbyte block every 2.5 minutes, a mempool under a few million vbytes clears within a few blocks.',
+    ],
+  },
+  txrate: {
+    title: 'Litecoin Transaction Rate Chart: Incoming vBytes per Second',
+    description: 'The rate of new transactions entering the Litecoin mempool, in virtual bytes per second, compared with the rate blocks can clear.',
+    about: [
+      'This is demand for block space in real time. Litecoin clears about 6,667 vbytes per second on average (1 million vbytes every 150 seconds); when incoming stays above that line the mempool grows.',
+      'Short bursts above the line are common around exchange withdrawal batches and are cleared by the next blocks.',
+    ],
+  },
+};
+
 export function GraphsPage(props: { chart: GraphId; range: string; body: Child }) {
   const g = GRAPHS.find((x) => x.id === props.chart)!;
+  const seo = GRAPH_SEO[g.id];
   return (
     <>
       <div class="page-h">
-        <h1>Graphs</h1>
-        <p class="muted">Network history for {C.name}: mining, fees, blocks and the mempool.</p>
+        <h1>{seo.title.split(':')[0]}</h1>
+        <p class="muted">{seo.description}</p>
       </div>
-      <nav class="tabs graph-tabs">
+      <nav class="tabs graph-tabs" aria-label="Charts">
+        <a href="/graphs">All charts</a>
         {GRAPHS.map((x) => (
-          <a href={`/graphs?chart=${x.id}`} class={x.id === g.id ? 'on' : ''}>
+          <a href={`/graphs/${x.id}`} class={x.id === g.id ? 'on' : ''}>
             {x.name}
           </a>
         ))}
       </nav>
-      <Card title={g.name} right={<RangeTabs ranges={g.ranges} on={props.range} href={(r) => `/graphs?chart=${g.id}&range=${r}`} names={RANGE_NAMES} />}>
+      <Card title={g.name} right={<RangeTabs ranges={g.ranges} on={props.range} href={(r) => (r === g.dflt ? `/graphs/${g.id}` : `/graphs/${g.id}?range=${r}`)} names={RANGE_NAMES} />}>
         <p class="muted small">{GRAPH_TEXT[g.id]}</p>
         {props.body}
       </Card>
+      <Card title="About this chart">
+        {seo.about.map((t) => (
+          <p>{t}</p>
+        ))}
+        <p class="muted small">
+          Related: <a href="/mining">Mining overview</a> · <a href="/mempool">Mempool and fees</a> · <a href="/learn">Litecoin guides</a>
+        </p>
+      </Card>
       <p class="muted small">Source: litecoinspace.org. Long ranges are averaged so the charts stay fast; hover for exact values.</p>
+    </>
+  );
+}
+
+/** /graphs: every chart with what it shows. */
+export function GraphsIndexPage() {
+  const groups = [...new Set(GRAPHS.map((g) => g.group))];
+  return (
+    <>
+      <div class="page-h">
+        <h1>{C.name} charts</h1>
+        <p class="muted">Network history for {C.name}: hashrate, difficulty, pools, fees, block space and the mempool, over ranges from hours to years.</p>
+      </div>
+      {groups.map((grp) => (
+        <Card title={grp}>
+          <ul class="chart-index">
+            {GRAPHS.filter((g) => g.group === grp).map((g) => (
+              <li>
+                <a href={`/graphs/${g.id}`}>
+                  <b>{g.name}</b>
+                </a>
+                <span class="muted small">{GRAPH_SEO[g.id].description}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ))}
     </>
   );
 }

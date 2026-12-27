@@ -3,6 +3,7 @@
 import { FamilyGrid, notifyNote, NotifyResult, registerChain, renderSite } from './soon';
 import { origin, type Site } from '../lib/sites';
 import { Card, HeroBand, SignupForm, StatTile } from './ui';
+import { organizationLd, websiteLd } from '../lib/seo';
 
 const TESTNET = 'https://explorer.testnet.liteforge.zeeve.net';
 
@@ -136,6 +137,7 @@ registerChain('litvm', async (site, req, ctx, deps) => {
   return renderSite(site, deps, '/', 'LitVM explorer for the Litecoin ZK layer 2', <LitvmHome site={site} stats={stats} blocks={Array.isArray(blocks) ? blocks : []} {...notifyNote(url)} />, {
     noindex: url.searchParams.has('notify'),
     description: 'LitVMScan is the explorer for LitVM, the zero-knowledge layer 2 for Litecoin. Mainnet is coming soon: live testnet numbers now, and a launch alert by email.',
-    jsonld: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: site.name, url: origin(site.id) + '/' }],
+    // No SearchAction: LitVMScan has no search until mainnet.
+    jsonld: [websiteLd(site.name, origin(site.id), site.tagline, false), organizationLd(site.name, origin(site.id), `${origin(site.id)}/icon-litvm-512.png`)],
   });
 });
