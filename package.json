@@ -10,6 +10,8 @@
     "db:migrate:local": "wrangler d1 migrations apply litecoin-explorer --local",
     "db:migrate:remote": "XDG_CONFIG_HOME=$HOME/.config/wrangler-personal wrangler d1 migrations apply litecoin-explorer --remote",
     "db:migrate:local:doge": "wrangler d1 migrations apply dogecoin-explorer --local",
+    "db:migrate:local:alts": "wrangler d1 migrations apply scrypt-alts --local",
+    "db:migrate:remote:alts": "XDG_CONFIG_HOME=$HOME/.config/wrangler-personal wrangler d1 migrations apply scrypt-alts --remote",
     "db:migrate:remote:doge": "XDG_CONFIG_HOME=$HOME/.config/wrangler-personal wrangler d1 migrations apply dogecoin-explorer --remote",
     "wallet:build": "npm --prefix wallet install --no-audit --no-fund && node wallet/build.mjs",
     "wallet:test": "esbuild wallet/test/derive.test.ts --bundle --platform=node --format=esm --log-level=warning --outfile=wallet/node_modules/.derive.test.mjs && node wallet/node_modules/.derive.test.mjs"

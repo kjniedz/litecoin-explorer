@@ -29,6 +29,7 @@ import { miningRoute, MINING_PATHS } from './views/mining-hub';
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
   DB_DOGE: D1Database;
+  DB_ALTS: D1Database; // Bellscoin, Pepecoin, Dingocoin (rich lists, big txs, miners, stats)
   HUB_NAME?: string;
   /** Redirect-only deployment (the old Dogecoin Worker): send everything to REDIRECT_TO/{REDIRECT_COIN}/... */
   REDIRECT_TO?: string;

@@ -37,6 +37,13 @@
       "database_name": "dogecoin-explorer",
       "database_id": "6c34ad7b-2883-4776-b871-2343a72ffed5",
       "migrations_dir": "migrations-doge"
+    },
+    {
+      // Bellscoin, Pepecoin and Dingocoin: every table carries a chain column
+      "binding": "DB_ALTS",
+      "database_name": "scrypt-alts",
+      "database_id": "43e857a0-6abb-4736-8216-8ec86d297c47",
+      "migrations_dir": "migrations-alts"
     }
   ],
   // API rate limits per minute (free per IP, Pro per key); keep in step with LIMITS in src/lib/billing.ts
