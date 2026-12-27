@@ -1,0 +1,12 @@
+# Optional: explicit daily snapshot (sync also snapshots automatically once per UTC day when caught up).
+[Unit]
+Description=Scrypt rich list daily snapshot (%i)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=indexer
+Group=indexer
+WorkingDirectory=/opt/scrypt-indexer
+EnvironmentFile=/etc/scrypt-indexer/indexer.env
+ExecStart=/usr/bin/node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts snapshot %i

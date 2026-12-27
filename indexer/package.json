@@ -1,0 +1,26 @@
+{
+  "name": "scrypt-indexer",
+  "version": "0.1.0",
+  "description": "Multi-coin address balance indexer and rich list API built on Trezor Blockbook",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "sync": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts sync",
+    "api": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts api",
+    "cli": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "LOG_LEVEL=error node --experimental-strip-types --no-warnings=ExperimentalWarning --test --test-concurrency=1 test/*.test.ts"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "txid": "8c1e3dec662d1f2a5e322ccef5eca263f98eb16723c6f990be0c88c1db113fb1",
+  "version": 2,
+  "lockTime": 860729,
+  "vin": [
+    {
+      "txid": "0eb7b574373de2c88d0dc1444f49947c681d0437d21361f9ebb4dd09c62f2a66",
+      "vout": 1,
+      "sequence": 4294967293,
+      "n": 0,
+      "addresses": ["bc1qmgwnfjlda4ns3g6g3yz74w6scnn9yu2ts82yyc"],
+      "isAddress": true,
+      "value": "10106300"
+    }
+  ],
+  "vout": [
+    {
+      "value": "175000",
+      "n": 0,
+      "hex": "76a914ecc999d554eaa3efa5e871c28f58b549c36ec51788ac",
+      "addresses": ["1Nb1ykSD7J5k4RFjJQGsrD9gxBE6jzfNa9"],
+      "isAddress": true
+    },
+    {
+      "value": "9888100",
+      "n": 1,
+      "hex": "001496f152a0919487624bf4f13f46f0d20fa10d9acc",
+      "addresses": ["bc1qjmc49gy3jjrkyjl57yl5duxjp7ssmxkvh5t2q5"],
+      "isAddress": true
+    }
+  ],
+  "blockHash": "00000000000000000000effeb0c4460480e6a347deab95332c63007a68646ee5",
+  "blockHeight": 860730,
+  "confirmations": 1,
+  "blockTime": 1725956288,
+  "size": 225,
+  "vsize": 144,
+  "value": "10063100",
+  "valueIn": "10106300",
+  "fees": "43200",
+  "hex": "02000000000101662a..."
+}

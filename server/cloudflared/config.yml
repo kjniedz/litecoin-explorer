@@ -1,0 +1,57 @@
+# /etc/cloudflared/config.yml - locally-managed Cloudflare Tunnel for the scrypt server.
+# Replace every CHANGE-ME. Hostnames must be on a zone in the PERSONAL Cloudflare account
+# (the same account as the litecoin-explorer Worker). Every hostname below must also be
+# covered by a Cloudflare Access application with a Service Auth policy (see README.md
+# in this directory). Nothing on the server listens publicly; cloudflared dials out.
+#
+# Validate on the server:
+#   cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
+#   cloudflared tunnel --config /etc/cloudflared/config.yml ingress rule https://ltc-bb.CHANGE-ME.example/api/v2
+
+tunnel: CHANGE-ME-TUNNEL-UUID
+credentials-file: /etc/cloudflared/CHANGE-ME-TUNNEL-UUID.json
+
+# If outbound UDP 7844 (QUIC) is blocked by the host, force HTTP/2 over TCP 7844:
+# protocol: http2
+
+originRequest:
+  connectTimeout: 10s
+  keepAliveTimeout: 90s
+
+ingress:
+  # Litecoin Blockbook public API (port from trezor/blockbook configs/coins/litecoin.json).
+  # Blockbook serves this port over HTTPS with its bundled self-signed test certificate
+  # (-certfile=/opt/coins/blockbook/<coin>/cert/blockbook), hence https + noTLSVerify.
+  # The hop is loopback only, so skipping verification is acceptable here.
+  - hostname: ltc-bb.CHANGE-ME.example
+    service: https://127.0.0.1:9134
+    originRequest:
+      noTLSVerify: true
+
+  # Dogecoin Blockbook public API (configs/coins/dogecoin.json: 9138).
+  - hostname: doge-bb.CHANGE-ME.example
+    service: https://127.0.0.1:9138
+    originRequest:
+      noTLSVerify: true
+
+  # Rich-list indexer API (built in ../indexer, default port 8700). Also serves the
+  # health status JSON written by health.sh (/var/lib/scrypt-health/status.json).
+  - hostname: indexer.CHANGE-ME.example
+    service: http://127.0.0.1:8700
+
+  # Phase 2: ports come from the fork's configs/coins/<coin>.json. Fill in once known.
+  # - hostname: bells-bb.CHANGE-ME.example
+  #   service: https://127.0.0.1:CHANGE-ME-PORT
+  #   originRequest:
+  #     noTLSVerify: true
+  # - hostname: pep-bb.CHANGE-ME.example
+  #   service: https://127.0.0.1:CHANGE-ME-PORT
+  #   originRequest:
+  #     noTLSVerify: true
+
+  # Optional (README step 8): Litecoin mempool backend API (mining, graphs, fees).
+  # - hostname: ltc-mempool.CHANGE-ME.example
+  #   service: http://127.0.0.1:8999
+
+  # Required catch-all: anything else gets a 404 from cloudflared.
+  - service: http_status:404

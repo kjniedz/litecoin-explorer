@@ -1,0 +1,27 @@
+{
+  "coins": [
+    {
+      "id": "ltc",
+      "name": "Litecoin",
+      "blockbook": "http://127.0.0.1:9134",
+      "decimals": 8,
+      "reorgDepth": 100,
+      "mweb": true,
+      "mwebHrps": ["ltc", "tltc", "rltc"],
+      "rpc": { "url": "http://127.0.0.1:9332", "user": "rpc", "password": "change-me" }
+    },
+    {
+      "id": "doge",
+      "name": "Dogecoin",
+      "blockbook": "http://127.0.0.1:9138",
+      "decimals": 8,
+      "reorgDepth": 100,
+      "bands": ["0.001", "0.01", "0.1", "1", "10", "100", "1000", "10000", "100000", "1000000", "10000000", "100000000"]
+    },
+    { "id": "bells", "name": "Bellscoin", "blockbook": "http://127.0.0.1:9200", "enabled": false },
+    { "id": "pep", "name": "Pepecoin", "blockbook": "http://127.0.0.1:9201", "enabled": false },
+    { "id": "lky", "name": "Luckycoin", "blockbook": "http://127.0.0.1:9202", "enabled": false },
+    { "id": "junk", "name": "Junkcoin", "blockbook": "http://127.0.0.1:9203", "enabled": false },
+    { "id": "dingo", "name": "Dingocoin", "blockbook": "http://127.0.0.1:9204", "enabled": false }
+  ]
+}

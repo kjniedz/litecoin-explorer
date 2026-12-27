@@ -1,0 +1,22 @@
+# /etc/systemd/system/cloudflared.service
+# Explicit unit for the locally-managed tunnel (alternative to `cloudflared service install`,
+# so the exact command line is reviewed in git). --no-autoupdate: upgrades come from apt.
+[Unit]
+Description=Cloudflare Tunnel (scrypt explorer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/cloudflared --no-autoupdate --config /etc/cloudflared/config.yml tunnel run
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/etc/cloudflared
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,26 @@
+# /etc/systemd/system/scrypt-health.service
+# Runs health.sh once; triggered every 5 minutes by scrypt-health.timer.
+# Install: see README step 7.
+[Unit]
+Description=Scrypt explorer node and Blockbook health check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/scrypt/health.env
+ExecStart=/usr/local/bin/scrypt-health
+# health.sh exits 1 when something is unhealthy; that is a result, not a unit failure.
+SuccessExitStatus=1
+Nice=10
+TimeoutStartSec=120
+# Creates /var/lib/scrypt-health (0755) and keeps it writable under ProtectSystem=strict.
+StateDirectory=scrypt-health
+StateDirectoryMode=0755
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true

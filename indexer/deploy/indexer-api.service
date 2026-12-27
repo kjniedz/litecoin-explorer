@@ -1,0 +1,21 @@
+[Unit]
+Description=Scrypt rich list indexer HTTP API (localhost:8700, behind cloudflared)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=indexer
+Group=indexer
+WorkingDirectory=/opt/scrypt-indexer
+EnvironmentFile=/etc/scrypt-indexer/indexer.env
+ExecStart=/usr/bin/node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts api
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

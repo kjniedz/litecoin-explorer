@@ -5,6 +5,7 @@ import { day } from './format';
 import { C } from './coin';
 import { indexMweb } from './mwebflow';
 import { warmCharts } from './space';
+import { accessHeaders } from './access';
 
 const UA = { 'user-agent': 'scrypt-explorer/1.0', accept: 'application/json' };
 const now = () => Math.floor(Date.now() / 1000);
@@ -84,6 +85,22 @@ async function fromSoChainHtml(pages: number): Promise<RichIn[]> {
   return out;
 }
 
+/** Our own indexer (indexer/): full address-balance table built from our Blockbook node. */
+async function fromIndexer(env: Env, offset: number, count: number): Promise<RichIn[]> {
+  const base = env.INDEXER_URL!.replace(/\/$/, '');
+  const headers = { ...UA, ...accessHeaders(env), ...(env.INDEXER_TOKEN ? { 'x-indexer-token': env.INDEXER_TOKEN } : {}) };
+  const out: RichIn[] = [];
+  for (let off = offset; off < offset + count; off += 1000) {
+    const res = await fetch(`${base}/v1/${C.id}/richlist?offset=${off}&limit=${Math.min(1000, offset + count - off)}`, { headers, signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`indexer richlist ${res.status} at offset ${off}`);
+    const j = (await res.json()) as { items: { address: string; kind: string; balance_sats: string; tx_count: number }[] };
+    // Bare multisig rows (#multisig:a,b) are ranked by the indexer but are not addresses: skip them here.
+    for (const r of j.items) if (r.kind === 'address') out.push({ address: r.address, balance: Number(r.balance_sats) });
+    if (j.items.length < 1000) break;
+  }
+  return out;
+}
+
 const TOP = 1000; // refreshed hourly
 const MAX_RANK = 10_000; // ranks 1,001-10,000 come from rich_deep, refreshed daily
 
@@ -91,6 +108,7 @@ async function fetchTop(env: Env): Promise<{ rows: RichIn[]; source: string }> {
   let rows: RichIn[] = [];
   let source = 'sochain-api';
   const attempts: [string, () => Promise<RichIn[]>][] = [
+    ...(env.INDEXER_URL ? ([['indexer', () => fromIndexer(env, 0, TOP)]] as [string, () => Promise<RichIn[]>][]) : []),
     ['sochain-api', () => fromSoChainApi(env, TOP / 100)],
     ['blockchair', () => fromBlockchair(env, 0, TOP / 100)],
     ['sochain', () => fromSoChainHtml(TOP / 100)],
@@ -223,6 +241,30 @@ export async function refreshDeep(env: Env, maxPages = 6): Promise<{ pages: numb
   const db = env.DB;
   const t = now();
   let st = (await kvGet<DeepState>(db, 'deep:state'))?.v ?? { cursor: null, started: 0, done_at: null, pages: 0 };
+  if (env.INDEXER_URL) {
+    // Our own indexer serves ranks 1,001-10,000 in nine requests: refresh the whole tier hourly.
+    if (st.done_at && t - st.done_at < 3300) return { pages: 0, cursor: null };
+    try {
+      const rows = await fromIndexer(env, TOP, MAX_RANK - TOP);
+      if (rows.length > 100) {
+        // Diffed writes: only new or changed balances, then drop addresses that left the tier.
+        const { results: have } = await db.prepare('SELECT address, balance FROM rich_deep').all<{ address: string; balance: number }>();
+        const prev = new Map(have.map((r) => [r.address, r.balance]));
+        const keep = new Set(rows.map((r) => r.address));
+        const up = db.prepare('INSERT INTO rich_deep (address, balance, seen_at) VALUES (?, ?, ?) ON CONFLICT(address) DO UPDATE SET balance = excluded.balance, seen_at = excluded.seen_at');
+        const changed = rows.filter((r) => prev.get(r.address) !== r.balance);
+        for (let i = 0; i < changed.length; i += 500) await db.batch(changed.slice(i, i + 500).map((r) => up.bind(r.address, r.balance, t)));
+        const gone = have.filter((r) => !keep.has(r.address)).map((r) => r.address);
+        const del = db.prepare('DELETE FROM rich_deep WHERE address = ?');
+        for (let i = 0; i < gone.length; i += 500) await db.batch(gone.slice(i, i + 500).map((a) => del.bind(a)));
+        await kvSet(db, 'deep:state', { cursor: null, started: t, done_at: t, pages: Math.ceil(rows.length / 1000) });
+        await refreshRichList(env).catch((e) => console.error('rebuild after deep pass failed', String(e)));
+        return { pages: Math.ceil(rows.length / 1000), cursor: null, seen: rows.length, done: true };
+      }
+    } catch (e) {
+      console.warn('indexer deep tier failed, falling back to Blockchair', String(e));
+    }
+  }
   if (st.cursor === null || st.cursor === undefined) {
     if (st.done_at && t - st.done_at < 22 * 3600) return { pages: 0, cursor: null };
     const edge = await db.prepare('SELECT balance FROM rich_list WHERE rank <= ? ORDER BY rank DESC LIMIT 1').bind(TOP).first<{ balance: number }>();

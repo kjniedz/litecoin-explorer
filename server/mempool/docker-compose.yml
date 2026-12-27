@@ -1,0 +1,94 @@
+# Optional Litecoin mempool backend stack (README step 8). Read mempool/README.md first:
+# parts of this are UNVERIFIED on a real box.
+#
+#   electrs-ltc    rust-litecoin/electrs-ltc (fork of mempool/electrs, "esplora" REST API)
+#                  indexes from the Blockbook-managed litecoind (backend-litecoin)
+#   mempool-api    litecoinspace's fork of the mempool backend (Litecoin Foundation commits
+#                  on top of mempool v3.3.1), built locally from a pinned commit
+#   mariadb        the mempool backend's database (it requires MySQL/MariaDB, not Postgres)
+#
+# All services use network_mode: host and bind 127.0.0.1 so nothing bypasses ufw
+# (Docker "ports:" mappings would). Images are built by ./setup.sh; values come from .env.
+name: scrypt-mempool
+
+services:
+  mariadb:
+    image: mariadb:${MARIADB_TAG}
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 1m
+    command: ["--bind-address=127.0.0.1", "--port=3306", "--innodb-buffer-pool-size=2G"]
+    environment:
+      MARIADB_DATABASE: mempool
+      MARIADB_USER: mempool
+      MARIADB_PASSWORD: ${MEMPOOL_DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes:
+      - ${MEMPOOL_DATA_ROOT}/mariadb:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  electrs-ltc:
+    image: scrypt/electrs-ltc:${ELECTRS_COMMIT}
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 5m
+    # Needs read access to litecoind's blk*.dat files: run as the backend's "litecoin" user.
+    user: "${LITECOIN_UID}:${LITECOIN_GID}"
+    volumes:
+      - ${LITECOIN_DATADIR}:/litecoin:ro
+      - ${MEMPOOL_DATA_ROOT}/electrs:/electrs
+    command:
+      - --network=mainnet
+      - --daemon-dir=/litecoin
+      - --daemon-rpc-addr=127.0.0.1:${LITECOIN_RPC_PORT}
+      - --cookie=${LITECOIN_RPC_USER}:${LITECOIN_RPC_PASS}
+      - --db-dir=/electrs
+      - --http-addr=127.0.0.1:3000
+      - --electrum-rpc-addr=127.0.0.1:50001
+      - --monitoring-addr=127.0.0.1:4224
+      - -vv
+
+  mempool-api:
+    image: scrypt/mempool-backend-ltc:${MEMPOOL_COMMIT}
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 1m
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      electrs-ltc:
+        condition: service_started
+    command: "./wait-for-it.sh 127.0.0.1:3306 --timeout=720 --strict -- ./start.sh"
+    environment:
+      # Variable names verified in docker/backend/start.sh at the pinned commit.
+      MEMPOOL_NETWORK: mainnet
+      MEMPOOL_BACKEND: esplora
+      BACKEND_HTTP_PORT: "8999"
+      MEMPOOL_INDEXING_BLOCKS_AMOUNT: ${MEMPOOL_INDEXING_BLOCKS_AMOUNT}
+      MEMPOOL_AUTOMATIC_POOLS_UPDATE: "true"
+      ESPLORA_REST_API_URL: http://127.0.0.1:3000
+      CORE_RPC_HOST: 127.0.0.1
+      CORE_RPC_PORT: ${LITECOIN_RPC_PORT}
+      CORE_RPC_USERNAME: ${LITECOIN_RPC_USER}
+      CORE_RPC_PASSWORD: ${LITECOIN_RPC_PASS}
+      DATABASE_ENABLED: "true"
+      DATABASE_HOST: 127.0.0.1
+      DATABASE_PORT: "3306"
+      DATABASE_DATABASE: mempool
+      DATABASE_USERNAME: mempool
+      DATABASE_PASSWORD: ${MEMPOOL_DB_PASSWORD}
+      STATISTICS_ENABLED: "true"
+      LIGHTNING_ENABLED: "false"
+    volumes:
+      - ${MEMPOOL_DATA_ROOT}/mempool-cache:/backend/cache
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://127.0.0.1:8999/api/v1/backend-info >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 2m

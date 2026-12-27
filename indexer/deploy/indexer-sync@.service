@@ -1,0 +1,26 @@
+# One sync process per coin: systemctl enable --now indexer-sync@ltc indexer-sync@doge
+[Unit]
+Description=Scrypt rich list indexer sync (%i)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=indexer
+Group=indexer
+WorkingDirectory=/opt/scrypt-indexer
+EnvironmentFile=/etc/scrypt-indexer/indexer.env
+ExecStart=/usr/bin/node --experimental-strip-types --no-warnings=ExperimentalWarning src/index.ts sync %i
+# Exit code 2 = reorg deeper than reorgDepth: needs a human, do not loop.
+RestartPreventExitStatus=2
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=120
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
