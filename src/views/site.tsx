@@ -124,8 +124,8 @@ export function DevelopersPage(props: { root: string }) {
           <a href="/ltc/api">Litecoin API reference</a>
           <a href="/doge/api">Dogecoin API reference</a>
         </div>
-        <pre class="code">{`curl ${r}/ltc/api/v1/rich-list?limit=10
-curl ${r}/doge/api/v1/address/DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke`}</pre>
+        <pre class="code">{`curl https://litecoinscan.com/api/v1/rich-list?limit=10
+curl https://dogecoinscan.com/api/v1/address/DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke`}</pre>
       </Card>
       <Card title="Limits">
         <table class="tbl">
@@ -165,8 +165,8 @@ curl ${r}/doge/api/v1/address/DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke`}</pre>
       </Card>
       <Card title="Using a key">
         <p>Send the key in a header. Every response says which plan it was served on in the <code>x-api-plan</code> header.</p>
-        <pre class="code">{`curl -H "x-api-key: ssk_..." ${r}/ltc/api/v1/rich-list?limit=1000
-curl -H "Authorization: Bearer ssk_..." ${r}/doge/api/v1/labels?limit=5000
+        <pre class="code">{`curl -H "x-api-key: ssk_..." https://litecoinscan.com/api/v1/rich-list?limit=1000
+curl -H "Authorization: Bearer ssk_..." https://dogecoinscan.com/api/v1/labels?limit=5000
 curl -H "x-api-key: ssk_..." ${r}/api/key   # plan and expiry`}</pre>
         <p class="small muted">Over the limit you get HTTP 429 with a retry-after header. An expired key gets HTTP 402 with a renewal link.</p>
       </Card>

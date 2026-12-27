@@ -8,7 +8,19 @@
   "workers_dev": true,
   "routes": [
     { "pattern": "scryptscan.com", "custom_domain": true },
-    { "pattern": "www.scryptscan.com", "custom_domain": true }
+    { "pattern": "www.scryptscan.com", "custom_domain": true },
+    { "pattern": "litecoinscan.com", "custom_domain": true },
+    { "pattern": "www.litecoinscan.com", "custom_domain": true },
+    { "pattern": "dogecoinscan.com", "custom_domain": true },
+    { "pattern": "www.dogecoinscan.com", "custom_domain": true },
+    { "pattern": "bellscoinscan.com", "custom_domain": true },
+    { "pattern": "www.bellscoinscan.com", "custom_domain": true },
+    { "pattern": "pepecoinscan.com", "custom_domain": true },
+    { "pattern": "www.pepecoinscan.com", "custom_domain": true },
+    { "pattern": "dingocoinscan.com", "custom_domain": true },
+    { "pattern": "www.dingocoinscan.com", "custom_domain": true },
+    { "pattern": "litvmscan.com", "custom_domain": true },
+    { "pattern": "www.litvmscan.com", "custom_domain": true }
   ],
   "observability": { "enabled": true },
   "assets": { "directory": "./public", "binding": "ASSETS" },
@@ -44,7 +56,7 @@
     "PAY_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p"
   },
   "env": {
-    // The old Dogecoin-only Worker: redirects everything to the combined site's /doge/...
+    // The old Dogecoin-only Worker: redirects everything to dogecoinscan.com
     "dogecoin": {
       "name": "dogecoin-explorer",
       "workers_dev": true,
@@ -52,9 +64,9 @@
       "d1_databases": [],
       "triggers": { "crons": [] },
       "vars": {
-        "SITE_URL": "https://scryptscan.com",
-        "REDIRECT_TO": "https://scryptscan.com",
-        "REDIRECT_COIN": "doge"
+        "SITE_URL": "https://dogecoinscan.com",
+        "REDIRECT_TO": "https://dogecoinscan.com",
+        "REDIRECT_COIN": ""
       }
     }
   }

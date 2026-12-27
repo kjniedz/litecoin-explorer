@@ -5,6 +5,7 @@
 // so the API, the pages and MCP clients always see the same numbers.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { absUrl } from './lib/sites';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -72,7 +73,7 @@ function compactTx(tx: any, site: string, coin: CoinId, cap = 25) {
     vin: vin.slice(0, cap),
     vout: vout.slice(0, cap),
     truncated: vin.length > cap || vout.length > cap,
-    url: `${site}/${coin}/tx/${tx.txid}`,
+    url: absUrl(`/${coin}/tx/${tx.txid}`, site),
   };
 }
 
@@ -126,7 +127,7 @@ export function buildServer(ctx: McpContext): McpServer {
           tx_24h: s.tx_24h ?? null,
           top100_share_pct: supply && s.distribution?.top100 ? Math.round((s.distribution.top100 / COIN / supply) * 10000) / 100 : null,
           features: ['rich_list', 'labels', 'explorer', ...(id === 'ltc' ? ['mweb', 'mining', 'fees'] : [])],
-          url: `${site}/${id}`,
+          url: absUrl(`/${id}`, site),
           as_of: s.updated_at ?? null,
         };
       }),
@@ -142,20 +143,20 @@ export function buildServer(ctx: McpContext): McpServer {
     async ({ query }) => {
       const q = query.trim();
       const chainFor = detectChain(q);
-      if (chainFor) return ok({ query: q, kind: 'address', chain: chainFor, address: COINS[chainFor].normalize(q), url: `${site}/${chainFor}/address/${COINS[chainFor].normalize(q)}`, next: 'Call address with this chain and address.' });
+      if (chainFor) return ok({ query: q, kind: 'address', chain: chainFor, address: COINS[chainFor].normalize(q), url: absUrl(`/${chainFor}/address/${COINS[chainFor].normalize(q)}`, site), next: 'Call address with this chain and address.' });
       if (HEX64.test(q)) {
         const id = q.toLowerCase();
         const hits = (
           await Promise.all(
             COIN_IDS.flatMap((c) => [
-              api(c, `/tx/${id}`).then((r) => (r.status === 200 ? { chain: c, kind: 'transaction', url: `${site}/${c}/tx/${id}` } : null), () => null),
-              api(c, `/block/${id}`).then((r) => (r.status === 200 ? { chain: c, kind: 'block', height: r.body?.height, url: `${site}/${c}/block/${id}` } : null), () => null),
+              api(c, `/tx/${id}`).then((r) => (r.status === 200 ? { chain: c, kind: 'transaction', url: absUrl(`/${c}/tx/${id}`, site) } : null), () => null),
+              api(c, `/block/${id}`).then((r) => (r.status === 200 ? { chain: c, kind: 'block', height: r.body?.height, url: absUrl(`/${c}/block/${id}`, site) } : null), () => null),
             ]),
           )
         ).filter(Boolean);
         return ok({ query: q, results: hits, note: hits.length ? undefined : 'No chain has a transaction or block with this id.' });
       }
-      if (/^\d{1,8}$/.test(q)) return ok({ query: q, kind: 'block_height', results: COIN_IDS.map((c) => ({ chain: c, url: `${site}/${c}/block/${q}` })), next: 'Call block with the chain you mean.' });
+      if (/^\d{1,8}$/.test(q)) return ok({ query: q, kind: 'block_height', results: COIN_IDS.map((c) => ({ chain: c, url: absUrl(`/${c}/block/${q}`, site) })), next: 'Call block with the chain you mean.' });
       const per = await Promise.all(COIN_IDS.map(async (c) => ({ chain: c, r: await get(c, `/search?q=${encodeURIComponent(q)}`) })));
       const results = per.flatMap(({ chain, r }) => (r.data?.data ?? []).slice(0, 25).map((l: any) => ({ chain, address: l.address, name: l.name, entity: l.entity, category: l.category, source: l.source, verified: l.verified, rank: l.rank, balance: l.balance })));
       return ok({ query: q, kind: 'labels', count: results.length, results, note: results.length ? 'Use entity for every address of one owner.' : 'No label matched.' });
@@ -185,7 +186,7 @@ export function buildServer(ctx: McpContext): McpServer {
       mempool_vsize: s.mempool_vsize ?? null,
       concentration_pct: s.distribution ? { top10: share(s.distribution.top10), top100: share(s.distribution.top100), top1000: share(s.distribution.top1000), top10000: share(s.distribution.top10000) } : null,
       as_of: s.updated_at ?? null,
-      url: `${site}/${chain}`,
+      url: absUrl(`/${chain}`, site),
     });
   });
 
@@ -202,7 +203,7 @@ export function buildServer(ctx: McpContext): McpServer {
         updated_at: r.data.updated_at,
         source: r.data.source,
         rows: r.data.data.map((x: any) => ({ rank: x.rank, address: x.address, balance: x.balance, change_24h: x.change_24h, change_7d: x.change_7d, tx_count: x.tx_count, last_active: x.last_active, labels: x.labels.map((l: any) => ({ name: l.name, category: l.category, entity: l.entity, source: l.source, verified: l.verified })) })),
-        url: `${site}/${chain}/rich-list`,
+        url: absUrl(`/${chain}/rich-list`, site),
       });
     },
   );
@@ -231,7 +232,7 @@ export function buildServer(ctx: McpContext): McpServer {
         rich_list_rank: d.rank,
         labels: d.labels.map((l: any) => ({ name: l.name, category: l.category, entity: l.entity, source: l.source, verified: l.verified, score: l.score, url: l.url, note: l.note })),
         mweb_flows: f?.data ? { pegged_in: f.data.pegged_in, pegged_out_to: f.data.pegged_out_to, recent: f.data.data.slice(0, 10) } : undefined,
-        url: `${site}/${c}/address/${d.address}`,
+        url: absUrl(`/${c}/address/${d.address}`, site),
         as_of: now(),
       });
     },
@@ -261,7 +262,7 @@ export function buildServer(ctx: McpContext): McpServer {
       reward: x.reward != null ? x.reward / COIN : null,
       total_fees: x.totalFees != null ? x.totalFees / COIN : null,
       median_fee_rate: x.medianFee ?? null,
-      url: `${site}/${chain}/block/${b.height}`,
+      url: absUrl(`/${chain}/block/${b.height}`, site),
     });
   });
 
@@ -283,7 +284,7 @@ export function buildServer(ctx: McpContext): McpServer {
       if (r.err) return fail(r.err);
       const d = r.data;
       if (!d.data.length) return fail(`No addresses labelled with entity "${entity}" on ${COINS[chain].name}. Use search to find the slug.`);
-      return ok({ chain, entity: d.entity, addresses: d.data.length, rich_list_addresses: d.rich_list_addresses, rich_list_balance: d.rich_list_balance, data: d.data.slice(0, 200).map((l: any) => ({ address: l.address, name: l.name, category: l.category, source: l.source, verified: l.verified, rank: l.rank, balance: l.balance })), url: `${site}/${chain}/entity/${d.entity}` });
+      return ok({ chain, entity: d.entity, addresses: d.data.length, rich_list_addresses: d.rich_list_addresses, rich_list_balance: d.rich_list_balance, data: d.data.slice(0, 200).map((l: any) => ({ address: l.address, name: l.name, category: l.category, source: l.source, verified: l.verified, rank: l.rank, balance: l.balance })), url: absUrl(`/${chain}/entity/${d.entity}`, site) });
     },
   );
 
@@ -303,14 +304,14 @@ export function buildServer(ctx: McpContext): McpServer {
     async ({ range }) => {
       const r = await get('ltc', `/mining?range=${range}`);
       if (r.err) return fail(r.err);
-      return ok({ chain: 'ltc', ...r.data, url: `${site}/ltc/mining`, as_of: now() });
+      return ok({ chain: 'ltc', ...r.data, url: absUrl(`/ltc/mining`, site), as_of: now() });
     },
   );
 
   tool('mweb', 'MWEB summary', 'Litecoin MWEB: coins held in MWEB and the last 24h of peg-ins, peg-outs, kernels and fees.', {}, async () => {
     const r = await get('ltc', '/mweb');
     if (r.err) return fail(r.err);
-    return ok({ chain: 'ltc', ...r.data, url: `${site}/ltc/mweb`, as_of: now() });
+    return ok({ chain: 'ltc', ...r.data, url: absUrl(`/ltc/mweb`, site), as_of: now() });
   });
 
   return server;

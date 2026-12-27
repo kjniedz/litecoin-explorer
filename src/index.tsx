@@ -19,6 +19,8 @@ import { allLabelsForAddress, clientHash, labelsFor, myVotes, rateLimit, submitL
 import { day, LITOSHI } from './lib/format';
 import { Layout, type PageMeta } from './views/layout';
 import { LIMITS } from './lib/billing';
+import { SITES, type SiteId } from './lib/sites';
+import { SiteAbout } from './views/soon';
 import {
   AddressPage,
   AdminPage,
@@ -1056,6 +1058,15 @@ api.get('/mining', async (c) => {
 });
 
 app.route('/api/v1', api);
+
+app.get('/about', (c) => {
+  const site = SITES[COIN.id as SiteId];
+  return page(c, 'About', <SiteAbout site={site}>
+    <p>
+      {site.name} covers {COIN.name} end to end: the top {COIN.ticker} addresses with owner labels and balance history, every block and transaction, the mempool and fees{COIN.id === 'ltc' ? ', mining pools and MWEB' : ''}, and a free JSON API. Data comes from {COIN.sources}.
+    </p>
+  </SiteAbout>, { description: `About ${site.name}: ${site.tagline}`, crumbs: [['Home', '/'], ['About', '/about']] });
+});
 
 app.get('/api', (c) => page(c, 'API', <ApiPage base={c.env.SITE_URL} />, { description: `Free JSON API for the ${COIN.name} rich list and address label registry.` }));
 

@@ -1,9 +1,10 @@
-// Entry point. One Worker serves every chain:
-//   /                 all-chains home
-//   /search?q=        finds the right chain for an address, txid, block or label
-//   /{coin}/...       that coin's explorer (the per-coin app in index.tsx, unchanged routes)
-//   anything else     301 to /ltc/... (this URL was the Litecoin-only site before)
-// The per-coin app renders root-relative links; responses are rewritten to add the /{coin} prefix.
+// Entry point. One Worker serves the whole scanner family (src/lib/sites.ts); the hostname picks the site:
+//   scryptscan.com            hub: all-chains home, cross-chain search, API docs, API Pro, MCP, About
+//   scryptscan.com/{coin}/*   301 to that coin's own domain (litecoinscan.com, dogecoinscan.com, ...)
+//   litecoinscan.com/*        the per-coin app in index.tsx for Litecoin (same for dogecoinscan.com)
+//   other chain domains       their own handlers (views/soon.tsx routes them)
+// Pages link to other sites as /{siteId}/path (data-root links point at the hub); the response
+// rewriter turns those into absolute URLs for the right domain.
 import type { Child } from 'hono/jsx';
 import type { Env, RichRow } from './lib/types';
 import { coinApp, coinScheduled, useEnv } from './index';
@@ -19,6 +20,8 @@ import { handleMcp, toolList, type ApiCall, type McpContext } from './mcp';
 import { clientHash, rateLimit } from './lib/labels';
 import { checkInvoice, claimInvoice, createInvoice, gate, getInvoice, keyFrom, LIMITS, lookupKey, mintKey, sweepInvoices, type BillingEnv, type PayCoin } from './lib/billing';
 import { AboutPage, DevelopersPage, FAQ, InvoicePage, PricingPage } from './views/site';
+import { CHAIN_SITE_IDS, origin, originFrom, SITES, siteForHost, siteOfPath, type Site, type SiteId } from './lib/sites';
+import { chainSiteFetch } from './views/soon';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
@@ -36,8 +39,8 @@ const root = (env: RootEnv) => env.SITE_URL.replace(/\/$/, '');
 const dbFor = (env: RootEnv, id: CoinId): D1Database => (env as unknown as Record<string, D1Database>)[`DB_${id.toUpperCase()}`];
 const hubName = (env: RootEnv) => env.HUB_NAME || 'ScryptScan';
 
-function coinLinks(env: RootEnv, on?: CoinId) {
-  return COIN_IDS.map((id) => ({ id, name: COINS[id].name, url: `/${id}`, on: id === on }));
+function coinLinks(env: RootEnv, on?: SiteId) {
+  return CHAIN_SITE_IDS.map((id) => ({ id, name: SITES[id].chain, url: `/${id}`, on: id === on }));
 }
 
 function coinEnv(env: RootEnv, id: CoinId, plan: 'free' | 'pro' = 'free'): Env {
@@ -45,10 +48,10 @@ function coinEnv(env: RootEnv, id: CoinId, plan: 'free' | 'pro' = 'free'): Env {
     ...(env as unknown as Env),
     DB: dbFor(env, id),
     CHAIN: id,
-    SITE_NAME: `${COINS[id].name} Explorer`,
-    SITE_URL: `${root(env)}/${id}`,
-    ROOT_URL: root(env),
-    HUB_NAME: hubName(env),
+    SITE_NAME: SITES[id].name,
+    SITE_URL: origin(id),
+    ROOT_URL: origin(id),
+    HUB_NAME: SITES[id].name,
     API_PLAN: plan,
     SISTER_URL: undefined,
     SISTER_NAME: undefined,
@@ -65,45 +68,55 @@ function asCoin<T>(env: RootEnv, id: CoinId, fn: (e: Env) => T, plan: 'free' | '
   });
 }
 
-// ---------- link prefixing ----------
+// ---------- cross-site links ----------
 
-function prefixPath(v: string | null, prefix: string): string | null {
+/** Paths a chain domain answers itself even when linked with data-root. */
+const CHAIN_LOCAL = new Set(['about', 'mcp', 'api']);
+
+/**
+ * Resolve a root-relative link written on site `cur`: /{siteId}/x goes to that site's domain (or stays
+ * relative when it is this site), data-root links on a chain domain go to the hub. null = leave as is.
+ */
+function resolveLink(v: string | null, dataRoot: boolean, cur: Site, url: URL): string | null {
   if (!v || !v.startsWith('/') || v.startsWith('//')) return null;
-  const first = v.slice(1).split(/[/?#]/)[0];
-  if (ASSETS.has(first)) return null;
-  if (coinById(first)) return null; // already prefixed
-  return v === '/' ? prefix : prefix + v;
+  const id = siteOfPath(v);
+  if (id) {
+    let rest = v.slice(id.length + 1);
+    if (!rest.startsWith('/')) rest = '/' + rest;
+    return id === cur.id ? rest : originFrom(id, url.hostname, url.port) + rest;
+  }
+  if (cur.id !== 'hub' && dataRoot) {
+    const first = v.slice(1).split(/[/?#]/)[0];
+    if (CHAIN_LOCAL.has(first) || ASSETS.has(first)) return null;
+    return originFrom('hub', url.hostname, url.port) + v;
+  }
+  return null;
 }
 
-class Prefixer {
-  constructor(private attr: string, private prefix: string) {}
+class Linker {
+  constructor(private attr: string, private cur: Site, private url: URL) {}
   element(el: Element) {
-    if (el.hasAttribute('data-root')) return; // links to the all-chains root stay as written
-    const v = prefixPath(el.getAttribute(this.attr), this.prefix);
+    const v = resolveLink(el.getAttribute(this.attr), el.hasAttribute('data-root'), this.cur, this.url);
     if (v) el.setAttribute(this.attr, v);
   }
 }
 
-function rewrite(res: Response, prefix: string): Response {
-  const loc = res.headers.get('location');
-  const fixed = prefixPath(loc, prefix);
+function rewrite(res: Response, cur: Site, url: URL): Response {
+  const fixed = resolveLink(res.headers.get('location'), false, cur, url);
   if (fixed) {
     res = new Response(res.body, res);
     res.headers.set('location', fixed);
   }
   if (!(res.headers.get('content-type') ?? '').includes('text/html')) return res;
   return new HTMLRewriter()
-    .on('a[href]', new Prefixer('href', prefix))
-    .on('link[href]', new Prefixer('href', prefix))
-    .on('form[action]', new Prefixer('action', prefix))
-    .on('html', { element: (el) => void el.setAttribute('data-base', prefix) })
+    .on('a[href]', new Linker('href', cur, url))
+    .on('link[href]', new Linker('href', cur, url))
+    .on('form[action]', new Linker('action', cur, url))
     .transform(res);
 }
 
 async function coinFetch(id: CoinId, req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
-  const prefix = `/${id}`;
-  url.pathname = url.pathname.slice(prefix.length) || '/';
   // JSON API: key check and rate limit before the coin app sees the request.
   let plan: 'free' | 'pro' = 'free';
   let extra: Record<string, string> = {};
@@ -113,19 +126,18 @@ async function coinFetch(id: CoinId, req: Request, env: RootEnv, ctx: ExecutionC
     plan = g.plan;
     extra = g.headers;
   }
-  const inner = new Request(url.toString(), req);
-  let res = await asCoin(env, id, (e) => coinApp.fetch(inner, e, ctx), plan);
+  let res = await asCoin(env, id, (e) => coinApp.fetch(req, e, ctx), plan);
   if (Object.keys(extra).length) {
     res = new Response(res.body, res);
     for (const [k, v] of Object.entries(extra)) res.headers.set(k, v);
   }
-  return rewrite(res, prefix);
+  return res;
 }
 
 // ---------- all-chains pages ----------
 
 function hubPage(env: RootEnv, path: string, title: string, body: Child, opts: Partial<PageMeta> = {}, status = 200): Response {
-  const meta: PageMeta = { title, path, site: hubName(env), brand: hubName(env), siteUrl: root(env), rootUrl: root(env), hub: true, coins: coinLinks(env), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, ...opts };
+  const meta: PageMeta = { title, path, site: hubName(env), brand: hubName(env), siteUrl: root(env), rootUrl: root(env), hub: true, siteId: 'hub', coins: coinLinks(env), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, ...opts };
   const html = '<!doctype html>' + String(<Layout meta={meta}>{body}</Layout>);
   return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
@@ -237,15 +249,14 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   const site = await siteFetch(req, env, ctx, p);
   if (site) return site;
   if (p === '/robots.txt') {
-    const maps = COIN_IDS.map((id) => `Sitemap: ${root(env)}/${id}/sitemap.xml`).join('\n');
-    return new Response(`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /pay/\nDisallow: /pricing/checkout\nDisallow: /admin/\nDisallow: /api/key\nSitemap: ${root(env)}/sitemap-site.xml\n${COIN_IDS.map((id) => `Disallow: /${id}/admin\nDisallow: /${id}/search`).join('\n')}\n${maps}\n`, { headers: { 'content-type': 'text/plain' } });
+    return new Response(`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /pay/\nDisallow: /pricing/checkout\nDisallow: /admin/\nDisallow: /api/key\nSitemap: ${root(env)}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
   }
   if (p === '/sitemap-site.xml') {
     const urls = ['/', '/about', '/developers', '/pricing', '/mcp'].map((u) => `<url><loc>${root(env)}${u}</loc></url>`).join('');
     return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
   }
   if (p === '/sitemap.xml') {
-    const items = [`${root(env)}/sitemap-site.xml`, ...COIN_IDS.map((id) => `${root(env)}/${id}/sitemap.xml`)].map((u) => `<sitemap><loc>${u}</loc></sitemap>`).join('');
+    const items = [`${root(env)}/sitemap-site.xml`].map((u) => `<sitemap><loc>${u}</loc></sitemap>`).join('');
     return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${items}</sitemapindex>`, { headers: { 'content-type': 'application/xml' } });
   }
   return null;
@@ -358,23 +369,50 @@ function redirectTo(base: string, req: Request): Response {
   return new Response(null, { status, headers: { location: base + url.pathname.replace(/\/$/, '') + url.search, 'cache-control': 'public, max-age=3600' } });
 }
 
+/** Hub domain: old /{coin}/... URLs move to the chain domains, the rest is the hub. */
+async function hubRoute(req: Request, env: RootEnv, ctx: ExecutionContext, url: URL): Promise<Response> {
+  const id = siteOfPath(url.pathname);
+  if (id) {
+    let rest = url.pathname.slice(id.length + 1);
+    if (!rest.startsWith('/')) rest = '/' + rest;
+    return permanent(originFrom(id, url.hostname, url.port) + rest + url.search, req);
+  }
+  const hub = await hubFetch(req, env, ctx);
+  if (hub) return hub;
+  // Old Litecoin-only URLs from before the hub.
+  return permanent(originFrom('ltc', url.hostname, url.port) + url.pathname + url.search, req);
+}
+
+/** A chain domain. Hub-only pages redirect to the hub; /mcp and /api/key answer everywhere. */
+async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: ExecutionContext, url: URL): Promise<Response> {
+  const p = url.pathname;
+  if (p === '/mcp' || p === '/mcp/') return mcpFetch(req, env, ctx);
+  if (p === '/api/key') return (await siteFetch(req, env, ctx, p))!;
+  if (p === '/developers' || p === '/pricing' || p.startsWith('/pricing/') || p.startsWith('/pay/')) {
+    return permanent(originFrom('hub', url.hostname, url.port) + p + url.search, req);
+  }
+  if (site.id === 'ltc' || site.id === 'doge') return coinFetch(site.id, req, env, ctx);
+  return chainSiteFetch(site, req, ctx, { db: env.DB_LTC, coins: coinLinks(env, site.id), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, hubUrl: root(env) });
+}
+
+function permanent(to: string, req: Request): Response {
+  const status = req.method === 'GET' || req.method === 'HEAD' ? 301 : 308;
+  return new Response(null, { status, headers: { location: to, 'cache-control': 'public, max-age=3600' } });
+}
+
 export default {
   async fetch(req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response> {
-    if (env.REDIRECT_TO) return redirectTo(`${env.REDIRECT_TO.replace(/\/$/, '')}/${env.REDIRECT_COIN ?? 'doge'}`, req);
+    if (env.REDIRECT_TO) return redirectTo(`${env.REDIRECT_TO.replace(/\/$/, '')}${env.REDIRECT_COIN ? `/${env.REDIRECT_COIN}` : ''}`, req);
     const url = new URL(req.url);
-    // One public address: the workers.dev URL and www send visitors to SITE_URL. /mcp keeps answering
-    // on every host so MCP clients configured with the old URL keep working.
-    const canon = new URL(root(env));
-    if (url.hostname !== canon.hostname && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1' && url.pathname !== '/mcp') {
-      return redirectTo(canon.origin, req);
+    const m = siteForHost(url.hostname);
+    if (!m) {
+      // workers.dev and other hosts: /mcp keeps answering so MCP clients set up with the old URL work.
+      if (url.pathname === '/mcp') return mcpFetch(req, env, ctx);
+      return redirectTo(origin('hub'), req);
     }
-    const first = url.pathname.split('/')[1];
-    const id = coinById(first) ? (first as CoinId) : null;
-    if (id) return coinFetch(id, req, env, ctx);
-    const hub = await hubFetch(req, env, ctx);
-    if (hub) return hub;
-    // Old Litecoin-only URLs.
-    return redirectTo('/ltc', req);
+    if (!m.canonical) return redirectTo(origin(m.site.id), req);
+    const res = m.site.id === 'hub' ? await hubRoute(req, env, ctx, url) : await chainRoute(m.site, req, env, ctx, url);
+    return rewrite(res, m.site, url);
   },
 
   async scheduled(event: ScheduledController, env: RootEnv, ctx: ExecutionContext) {
