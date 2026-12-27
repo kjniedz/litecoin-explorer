@@ -2,11 +2,11 @@
 // as the Litecoin and Dogecoin pages in views/pages.tsx so the family looks like one site.
 import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
-import { Card, Copy, Pager, Stat, Time } from '../views/ui';
+import { AddressHeader, BlockRail, Card, Copy, Icon, LineChart, Pager, SearchHero, Stat, StatTile, Time } from '../views/ui';
 import { bytes, compactLtc, date, hashrate, ltcParts, num, shortHash, usd } from '../lib/format';
 import type { ChainConf, InscConf } from './config';
 import { isCoinbase, type InscInfo, type InscItem, type XAddress, type XBlock, type XStats, type XTx } from './source';
-import { BalanceChart, balanceHistory, BigTxCard, BlockRail, dedupeInscriptions, Identicon, InscTiles, MinersCard, QrCode, RICH_PAGE, CollectionCards, type BigTxV, type CollectionV, type MinerV } from './depth';
+import { balanceHistory, BigTxCard, dedupeInscriptions, InscTiles, MinersCard, railX, RICH_PAGE, RichTableX, CollectionCards, type BigTxV, type CollectionV, type DayV, type MinerV, type RichRowV } from './depth';
 
 export function Amt(props: { v: number; t: string; signed?: boolean; unit?: boolean; cls?: string }) {
   const [w, f] = ltcParts(props.v);
@@ -127,7 +127,7 @@ export function TxRow(props: { tx: XTx; c: ChainConf; tip: number; self?: string
             Fee <Amt v={tx.fee} t={c.ticker} /> ·{' '}
           </>
         )}
-        {tx.height !== null ? `${num(conf(tx.height, props.tip))} confirmations` : 'in mempool'}
+        {tx.height !== null ? `${num(conf(tx.height, props.tip))} confirmation${conf(tx.height, props.tip) === 1 ? '' : 's'}` : 'in mempool'}
       </footer>
     </article>
   );
@@ -181,7 +181,8 @@ export const GRID_CSS = `.insc-grid{display:grid;grid-template-columns:repeat(au
 .insc-grid span{display:block;padding:6px 8px;font-size:.8rem}
 .insc-view{display:block;max-width:100%;max-height:560px;margin:0 auto;border-radius:10px;background:var(--bg)}
 .insc-frame{width:100%;height:520px;border:0;border-radius:10px;background:var(--bg)}
-.insc-text{white-space:pre-wrap;word-break:break-word;max-height:520px;overflow:auto;background:var(--bg);padding:12px;border-radius:10px}`;
+.insc-text{white-space:pre-wrap;word-break:break-word;max-height:520px;overflow:auto;background:var(--bg);padding:12px;border-radius:10px}
+@media (max-width:760px){.insc-grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}.insc-grid span{font-size:.72rem;padding:5px 6px}}`;
 
 export function InscGrid(props: { items: InscItem[]; insc: InscConf }) {
   return (
@@ -201,55 +202,65 @@ export function InscGrid(props: { items: InscItem[]; insc: InscConf }) {
   );
 }
 
-function Search(props: { c: ChainConf }) {
-  const { c } = props;
-  return (
-    <form class="search x-hero-search" action="/search" method="get" role="search">
-      <input name="q" type="search" placeholder={`Address, transaction id, block height or hash${c.insc ? ', inscription id' : ''}`} aria-label={`Search ${c.name}`} aria-describedby="search-hint" autocomplete="off" spellcheck={false} />
-      <button class="btn" type="submit">
-        Search
-      </button>
-      <p id="search-hint" class="small muted">
-        Try an address like{' '}
-        <a class="mono" href={`/address/${c.sample.address}`}>
-          {shortHash(c.sample.address, 8)}
-        </a>{' '}
-        or a block height.
-      </p>
-    </form>
-  );
-}
-
 // ---------- home ----------
 
-export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[]; insc: InscItem[] | null; big: BigTxV[] | null; miners: MinerV[] | null; cols?: CollectionV[] }) {
+export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[]; insc: InscItem[] | null; big: BigTxV[] | null; miners: MinerV[] | null; cols?: CollectionV[]; days?: DayV[]; rich?: RichRowV[]; supply?: number | null }) {
   const { c, stats: s, blocks } = props;
   const latest = blocks[0];
   const span = blocks.length > 1 ? (blocks[0].time - blocks[blocks.length - 1].time) / (blocks.length - 1) : 0;
-  const txs = blocks.reduce((n, b) => n + b.txCount, 0);
   const folded = props.insc ? dedupeInscriptions(props.insc, 12) : null;
+  // Daily totals: only finished UTC days, so today's partial count never reads as a drop.
+  const today = Math.floor(Date.now() / 86_400_000) * 86_400;
+  const full = (props.days ?? []).filter((d) => d.t < today && d.txs !== null);
+  const lastDay = full[full.length - 1];
+  const prevDay = full[full.length - 2];
+  const dayChg = lastDay && prevDay && prevDay.txs ? ((lastDay.txs! - prevDay.txs) / prevDay.txs) * 100 : null;
+  const examples: [string, string][] = [];
+  if (s.height) examples.push([`Block ${num(s.height)}`, `/block/${s.height}`]);
+  const ex = props.rich?.[0]?.address ?? c.sample.address;
+  examples.push([shortHash(ex, 6), `/address/${ex}`]);
+  if (props.big?.[0]) examples.push([`Tx ${shortHash(props.big[0].txid, 4)}`, `/tx/${props.big[0].txid}`]);
+  const price = s.priceUsd ? (s.priceUsd < 0.01 ? '$' + s.priceUsd.toPrecision(3) : usd(s.priceUsd)) : null;
   return (
     <>
-      <section class="hero x-hero">
-        <h1>{c.name} explorer</h1>
-        <p class="lead">
-          Blocks, transactions, address balances{c.insc ? ', inscriptions' : ''} and the largest {c.ticker} moves, with a free JSON API.
-        </p>
-        <Search c={c} />
-      </section>
-      <BlockRail blocks={blocks} />
-      <div class="stats">
-        <Stat label="Block height" value={<a href={`/block/${s.height}`}>{num(s.height)}</a>} sub={latest ? <>last block <Time ts={latest.time} /></> : undefined} />
-        <Stat label="Mempool" value={s.mempoolCount !== null ? <a href="/mempool">{num(s.mempoolCount)} txs</a> : 'unknown'} sub={s.mempoolBytes ? bytes(s.mempoolBytes) : s.mempoolCount === 0 ? 'all confirmed' : undefined} />
-        {s.fees && s.fees.fast !== s.fees.hour ? <Stat label="Fee rate" value={`${s.fees.fast.toFixed(1)} sat/vB`} sub={`next block · ${s.fees.hour.toFixed(1)} within an hour`} /> : null}
-        {s.difficulty ? <Stat label="Difficulty" value={compactLtc(s.difficulty * 1e8)} sub={s.hashrate ? hashrate(s.hashrate) : undefined} /> : null}
-        {s.priceUsd ? <Stat label={`${c.ticker} price`} value={s.priceUsd < 0.01 ? '$' + s.priceUsd.toPrecision(3) : usd(s.priceUsd)} sub="from the data source" /> : null}
-        <Stat label="Block time" value={span ? `${(span / 60).toFixed(1)} min` : `${c.blockSeconds / 60} min`} sub={`target ${c.blockSeconds / 60} min · ${num(txs)} txs in ${blocks.length} blocks`} />
+      <SearchHero
+        title={<>{c.name} explorer</>}
+        lead={<>Blocks, transactions, address balances{c.insc ? ', inscriptions' : ''} and the largest {c.ticker} moves, with a free JSON API.</>}
+        placeholder={`Search ${c.name}: address, transaction${c.insc ? ', block or inscription' : ' or block'}`}
+        hint={`${c.name} mainnet${c.hrp ? `, legacy and ${c.hrp}1 addresses` : ''}. Press / to search from anywhere.`}
+        examples={examples}
+      />
+      <div class="tiles">
+        {price ? <StatTile label={`${c.ticker} price`} value={price} sub="from the data source" /> : null}
+        <StatTile label="Block height" value={<a href={`/block/${s.height}`}>{num(s.height)}</a>} sub={latest ? <>last block <Time ts={latest.time} /></> : undefined} />
+        {lastDay ? (
+          <StatTile
+            label="Daily txs"
+            value={num(lastDay.txs!)}
+            change={dayChg}
+            spark={full.slice(-7).map((d) => d.txs!)}
+            sparkLabel="Transactions per day, last 7 days"
+            sub={`on ${date(lastDay.t).slice(0, 10)}`}
+            href="/stats"
+          />
+        ) : null}
+        <StatTile label="Mempool" value={s.mempoolCount !== null ? `${num(s.mempoolCount)} txs` : 'unknown'} sub={s.mempoolBytes ? `${bytes(s.mempoolBytes)} waiting` : s.mempoolCount === 0 ? 'all confirmed' : undefined} href="/mempool" />
+        {s.fees && s.fees.fast !== s.fees.hour ? <StatTile label="Fee rate" value={`${s.fees.fast.toFixed(1)} sat/vB`} sub={`next block, ${s.fees.hour.toFixed(1)} within an hour`} /> : null}
+        {s.difficulty ? <StatTile label="Difficulty" value={compactLtc(s.difficulty * 1e8)} sub={s.hashrate ? `hashrate ${hashrate(s.hashrate)}` : undefined} /> : null}
+        <StatTile label="Block time" value={span ? `${(span / 60).toFixed(1)} min` : `${c.blockSeconds / 60} min`} sub={`target ${c.blockSeconds / 60} min, last ${blocks.length} blocks`} />
       </div>
+      {blocks.length ? (
+        <BlockRail title={`${c.name} blocks`} mined={railX(blocks)} nextSince={latest?.time ?? null} blockSeconds={c.blockSeconds} live right={<a href="/blocks">All blocks →</a>} />
+      ) : null}
       <div class="grid-2">
         <BigTxCard c={c} rows={props.big} />
         <MinersCard rows={props.miners} />
       </div>
+      {props.rich?.length ? (
+        <Card title="Richest addresses" right={<a href="/rich-list">Full rich list →</a>}>
+          <RichTableX c={c} rows={props.rich} supply={props.supply ?? null} />
+        </Card>
+      ) : null}
       {folded && c.insc ? (
         <Card
           title="Latest inscriptions"
@@ -295,7 +306,7 @@ export function BlocksPage(props: { c: ChainConf; blocks: XBlock[]; from: number
           A new {c.name} block about every {c.blockSeconds >= 120 ? `${c.blockSeconds / 60} minutes` : 'minute'}, newest first. Waiting transactions are on the <a href="/mempool">mempool</a> page.
         </p>
       </div>
-      {props.from === null ? <BlockRail blocks={blocks} /> : null}
+      {props.from === null && blocks.length ? <BlockRail title="Latest blocks" mined={railX(blocks, 12)} nextSince={blocks[0].time} blockSeconds={c.blockSeconds} live /> : null}
       {empty >= blocks.length / 2 && blocks.length ? (
         <p class="small muted">
           {num(empty)} of these {num(blocks.length)} blocks hold only the coinbase transaction (the miner's reward). That is normal for {c.name}: it is merge-mined with Litecoin, so blocks keep coming every minute even when nobody is sending {c.ticker}.
@@ -333,7 +344,7 @@ export function BlockPage(props: { c: ChainConf; b: XBlock; txs: XTx[]; tip: num
       </div>
       <div class="stats">
         <Stat label="Mined" value={<Time ts={b.time} />} sub={date(b.time)} />
-        <Stat label="Transactions" value={num(b.txCount)} sub={`${num(cf)} confirmations`} />
+        <Stat label="Transactions" value={num(b.txCount)} sub={`${num(cf)} confirmation${cf === 1 ? '' : 's'}`} />
         <Stat label="Size" value={bytes(b.size)} sub={b.weight ? `${num(b.weight)} WU` : undefined} />
         {reward !== null && props.page === 1 ? <Stat label="Reward" value={<Amt v={reward} t={c.ticker} />} sub={b.fees !== undefined ? <>fees <Amt v={b.fees} t={c.ticker} /></> : 'subsidy + fees'} /> : null}
         {miner ? <Stat label="Paid to" value={<a class="mono" href={`/address/${miner}`}>{shortHash(miner, 6)}</a>} sub="coinbase output" /> : null}
@@ -395,7 +406,7 @@ export function TxPage(props: { c: ChainConf; tx: XTx; tip: number }) {
         </h1>
       </div>
       <div class="stats">
-        <Stat label="Status" value={tx.height !== null ? `${num(cf)} confirmations` : 'Unconfirmed'} sub={tx.height !== null ? <a href={`/block/${tx.height}`}>Block #{num(tx.height)}</a> : 'in mempool'} />
+        <Stat label="Status" value={tx.height !== null ? `${num(cf)} confirmation${cf === 1 ? '' : 's'}` : 'Unconfirmed'} sub={tx.height !== null ? <a href={`/block/${tx.height}`}>Block #{num(tx.height)}</a> : 'in mempool'} />
         <Stat label="Time" value={<Time ts={tx.time} />} sub={tx.time ? date(tx.time) : undefined} />
         <Stat label="Amount" value={<Amt v={out} t={c.ticker} />} />
         <Stat label="Fee" value={cb ? 'none (coinbase)' : tx.fee !== null ? <Amt v={tx.fee} t={c.ticker} /> : 'unknown'} sub={!cb && tx.fee !== null && tx.vsize ? `${(tx.fee / tx.vsize).toFixed(2)} sat/vB` : undefined} />
@@ -467,6 +478,15 @@ export function TxPage(props: { c: ChainConf; tx: XTx; tip: number }) {
 
 // ---------- address ----------
 
+/** Axis labels for a balance chart (points in base units): full digits when the range is narrow. */
+function coinFmt(t: string, pts: [number, number][]) {
+  const ys = pts.map((p) => p[1] / 1e8);
+  const lo = Math.min(...ys), hi = Math.max(...ys);
+  const narrow = hi > 0 && (hi - lo) / hi < 0.02;
+  const d = hi - lo >= 100 ? 0 : hi - lo >= 1 ? 2 : 4;
+  return narrow ? (y: number) => `${y.toLocaleString('en-US', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d })} ${t}` : (y: number) => (y === 0 ? `0 ${t}` : `${compactLtc(y * 1e8)} ${t}`);
+}
+
 export function AddressPage(props: {
   c: ChainConf;
   info: XAddress;
@@ -485,36 +505,34 @@ export function AddressPage(props: {
   const hist = props.cursor ? [] : balanceHistory(st.balance, txs);
   return (
     <>
-      <div class="page-h x-addr-h">
-        <Identicon seed={a} size={48} />
-        <div class="x-addr-t">
-          <div class="kicker">
-            {c.name} address{props.kind ? ` · ${props.kind}` : ''}
-            {props.rank ? (
-              <>
-                {' '}
-                <a class="chip x-rank" href={`/rich-list?page=${Math.ceil(props.rank.rank / RICH_PAGE)}#r${props.rank.rank}`} title={`Rank ${num(props.rank.rank)} on the ${c.name} rich list`}>
-                  Rank #{num(props.rank.rank)}
-                </a>
-              </>
-            ) : null}
-          </div>
-          <h1 class="mono break">
-            {a} <Copy text={a} />
-          </h1>
-          <QrCode text={a} label={`QR code for ${a}`} />
-        </div>
-      </div>
+      <AddressHeader
+        address={a}
+        kind={props.kind ? `${c.name} · ${props.kind}` : c.name}
+        ticker={c.ticker}
+        uriScheme={c.name.toLowerCase()}
+        rank={props.rank?.rank ?? null}
+        rankHref={props.rank ? `/rich-list?page=${Math.ceil(props.rank.rank / RICH_PAGE)}#r${props.rank.rank}` : undefined}
+        chips={
+          props.insc && props.insc.count ? (
+            <a class="chip" href={`/address/${a}/inscriptions`}>
+              {num(props.insc.count)} inscription{props.insc.count === 1 ? '' : 's'}
+            </a>
+          ) : undefined
+        }
+        balance={<Amt v={st.balance} t={c.ticker} />}
+        pending={st.pending ? <>Unconfirmed <Amt v={st.pending} t={c.ticker} signed /> in {num(st.pendingTxs)} tx{st.pendingTxs === 1 ? '' : 's'}</> : null}
+        facts={[
+          ['Total received', <Amt v={st.received} t={c.ticker} />],
+          ['Total sent', <Amt v={st.sent} t={c.ticker} />],
+          ['Transactions', <>{num(st.txCount + st.pendingTxs)}</>],
+          ...(st.utxos !== null ? ([['Unspent outputs', <>{num(st.utxos)}</>]] as [string, Child][]) : []),
+          ...(props.insc ? ([['Inscriptions held', props.insc.count ? <a href={`/address/${a}/inscriptions`}>{num(props.insc.count)}</a> : <>0</>]] as [string, Child][]) : []),
+        ]}
+        chart={hist.length > 1 ? <LineChart points={hist.map(([t, v]) => [t, v / 1e8] as [number, number])} step label={`Balance (${c.ticker})`} fmt={coinFmt(c.ticker, hist)} height={190} /> : null}
+        chartTitle="Balance history"
+        chartNote={props.next ? `last ${hist.length - 1} transactions` : 'all transactions'}
+      />
       {props.other}
-      <div class="stats">
-        <Stat label="Balance" value={<Amt v={st.balance} t={c.ticker} />} sub={st.utxos !== null ? `${num(st.utxos)} unspent output${st.utxos === 1 ? '' : 's'}` : undefined} />
-        {st.pending ? <Stat label="Unconfirmed" value={<Amt v={st.pending} t={c.ticker} signed />} sub={`${num(st.pendingTxs)} in mempool`} /> : null}
-        <Stat label="Total received" value={<Amt v={st.received} t={c.ticker} />} />
-        <Stat label="Total sent" value={<Amt v={st.sent} t={c.ticker} />} />
-        <Stat label="Transactions" value={num(st.txCount + st.pendingTxs)} />
-        {props.insc ? <Stat label="Inscriptions" value={props.insc.count ? <a href={`/address/${a}/inscriptions`}>{num(props.insc.count)}</a> : '0'} sub="held now" /> : null}
-      </div>
-      {hist.length ? <BalanceChart pts={hist} c={c} more={!!props.next} /> : null}
       {props.insc && props.insc.items.length && c.insc ? (
         <Card title="Inscriptions" right={props.insc.count > props.insc.items.length ? <a href={`/address/${a}/inscriptions`}>All {num(props.insc.count)} →</a> : undefined}>
           <InscGrid items={props.insc.items} insc={c.insc} />
@@ -651,13 +669,30 @@ export function InscriptionPage(props: { c: ChainConf; insc: InscConf; i: InscIn
 
 export function Message(props: { title: string; body: Child }) {
   return (
-    <div class="narrow center">
+    <section class="retry-card msg-card">
+      <span class="retry-ic">
+        <Icon name="search" size={22} />
+      </span>
       <h1>{props.title}</h1>
       <p class="muted">{props.body}</p>
-      <p>
-        <a href="/">← Home</a>
-      </p>
-    </div>
+      <form class="msg-search" action="/search" method="get" role="search">
+        <label class="sr-only" for="msg-q">
+          Search again
+        </label>
+        <input id="msg-q" name="q" type="search" placeholder="Address, transaction or block" autocomplete="off" spellcheck={false} />
+        <button class="btn" type="submit">
+          Search
+        </button>
+      </form>
+      <div class="retry-actions">
+        <a class="btn ghost" href="/">
+          Home
+        </a>
+        <a class="btn ghost" href="/blocks">
+          Latest blocks
+        </a>
+      </div>
+    </section>
   );
 }
 

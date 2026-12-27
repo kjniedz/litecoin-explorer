@@ -27,7 +27,7 @@ export interface PageMeta {
   hideSearch?: boolean; // the page has its own hero search (family site home pages)
 }
 
-const ASSET_V = '22';
+const ASSET_V = '23';
 const BRAND = 'ScryptScan';
 
 /**
@@ -192,6 +192,12 @@ function Footer(props: { meta: PageMeta }) {
       ],
     ],
   ];
+  // Bells, PEP and Dingo lead with their own pages in place of the Dogecoin column.
+  const own = (meta.nav ?? []).filter(([href]) => href !== '/' && href !== '/about');
+  if (site.id !== 'hub' && site.id !== 'ltc' && site.id !== 'doge' && own.length >= 3) {
+    cols.splice(1, 1);
+    cols.unshift([site.chain, own.map(([href, label]) => [href, label] as [string, string])]);
+  }
   const d = meta.donate ?? {};
   return (
     <footer class="foot">

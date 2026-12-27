@@ -9,6 +9,7 @@ import { CHAINS, LIVE_IDS, type ChainConf } from './config';
 import { addressKind, collectionItems, collectionsLive, HEX64, INSC_ID, inscriptionInfo, inscriptionsOf, inscriptionText, looksLikeAddress, mempoolOf, NotFound, sourceFor, type Ctx, type Source } from './source';
 import { AboutText, AddressInscPage, AddressPage, ApiDocs, BlockPage, BlocksPage, HomePage, InscriptionPage, Message, TxPage } from './views';
 import * as alts from '../alts';
+import { RetryCard } from '../views/ui';
 import {
   CollectionPage,
   CollectionsPage,
@@ -173,15 +174,18 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
   try {
     if (p === '/') {
       return await edge(req, ctx, 30, async () => {
-      const [stats, blocks, insc, big, top, cols] = await Promise.all([
+      const [stats, blocks, insc, big, top, cols, days, rich, richMeta] = await Promise.all([
         src.stats(),
         src.blocks(undefined, 10),
         c.insc ? inscriptionsOf(c.insc, null, 1, 60, ctx).then((r) => r.items, () => []) : Promise.resolve(null),
         bigOf(deps, chain, '24h'),
         minersOf(deps, chain, 7),
         c.insc ? collectionsOf(c, deps, ctx).then((r) => r.rows, () => []) : Promise.resolve([]),
+        daysOf(deps, chain, 9),
+        richPage(deps, chain, 1).then((r) => r.rows.slice(0, 10), () => [] as RichRowV[]),
+        richMetaOf(deps, chain),
       ]);
-      return page(site, c, deps, '/', c.title, <HomePage c={c} stats={stats} blocks={blocks} insc={insc} big={big} miners={top} cols={cols} />, {
+      return page(site, c, deps, '/', c.title, <HomePage c={c} stats={stats} blocks={blocks} insc={insc} big={big} miners={top} cols={cols} days={days} rich={rich} supply={richMeta?.supply ?? null} />, {
         hideSearch: true,
         title: c.title,
         description: c.description,
@@ -445,7 +449,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
       deps,
       p,
       'Data source unavailable',
-      <Message title="The data source is not answering" body={<>{site.name} reads {c.name} data from {c.sources}, and it did not answer in time. Please try again in a minute.</>} />,
+      <RetryCard status={503} retry={p + url.search} body={<>{site.name} reads {c.name} data from {c.sources}, and it did not answer in time. Nothing is wrong with your request; it usually clears within a minute.</>} />,
       { noindex: true },
       503,
     );

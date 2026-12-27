@@ -4,8 +4,9 @@
 // every page has an empty state for the time before the indexer has rows.
 import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
-import qrcode from 'qrcode-generator';
-import { Card, Pager, Stat, Time } from '../views/ui';
+import { Card, Icon, Identicon, Pager, Stat, StatTile, Time, type RailMined } from '../views/ui';
+
+export { Identicon };
 import { ShareBars, TimeChart, RangeTabs } from '../views/charts';
 import { bytes, compactLtc, date, hashrate, num, pct, shortHash } from '../lib/format';
 import type { ChainConf, InscConf } from './config';
@@ -27,50 +28,6 @@ export const RICH_PAGE = 100;
 
 // ---------- small shared pieces ----------
 
-function fnv(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h >>> 0;
-}
-
-/** A 5x5 mirrored identicon from the address, so the same address always looks the same. */
-export function Identicon(props: { seed: string; size?: number }) {
-  const size = props.size ?? 40;
-  let h = fnv(props.seed);
-  const h2 = fnv(props.seed + '#');
-  const hue = h2 % 360;
-  const cells: string[] = [];
-  for (let y = 0; y < 5; y++) {
-    for (let x = 0; x < 3; x++) {
-      const on = h & 1;
-      h = h >>> 1 || fnv(props.seed + y + x);
-      if (!on) continue;
-      cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
-      if (x < 2) cells.push(`<rect x="${4 - x}" y="${y}" width="1" height="1"/>`);
-    }
-  }
-  return raw(
-    `<svg class="idn" width="${size}" height="${size}" viewBox="-0.5 -0.5 6 6" aria-hidden="true" focusable="false"><rect x="-0.5" y="-0.5" width="6" height="6" rx="1" fill="hsl(${hue} 45% 92%)"/><g fill="hsl(${hue} 55% 42%)">${cells.join('')}</g></svg>`,
-  );
-}
-
-export function QrCode(props: { text: string; label: string }) {
-  const q = qrcode(0, 'M');
-  q.addData(props.text);
-  q.make();
-  return (
-    <details class="x-qr">
-      <summary>QR code</summary>
-      <div class="qr" role="img" aria-label={props.label}>
-        {raw(q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }))}
-      </div>
-    </details>
-  );
-}
-
 /** Address link with its identicon. */
 export function AddrCell(props: { a: string | null; short?: number }) {
   if (!props.a) return <span class="muted">unknown</span>;
@@ -85,6 +42,9 @@ export function AddrCell(props: { a: string | null; short?: number }) {
 export function Empty(props: { title: string; children?: Child }) {
   return (
     <div class="x-empty">
+      <span class="x-empty-ic">
+        <Icon name="pulse" size={18} />
+      </span>
       <p>
         <b>{props.title}</b>
       </p>
@@ -95,24 +55,9 @@ export function Empty(props: { title: string; children?: Child }) {
 
 const INDEXING = 'The indexer adds this every few minutes from the live chain. Check back shortly.';
 
-/** The block rail: the latest blocks as tiles, size fill like the Litecoin /blocks page. */
-export function BlockRail(props: { blocks: XBlock[] }) {
-  const max = Math.max(1, ...props.blocks.map((b) => b.size || 0));
-  return (
-    <div class="blk-strip" aria-label="Latest blocks">
-      {props.blocks.slice(0, 10).map((b) => (
-        <a class="blk" href={`/block/${b.height}`}>
-          <span class="blk-fill" style={`height:${Math.round(((b.size || 0) / max) * 100)}%`}></span>
-          <b>#{num(b.height)}</b>
-          <span>{b.txCount <= 1 ? 'coinbase only' : `${num(b.txCount)} txs`}</span>
-          <span>{bytes(b.size)}</span>
-          <span>
-            <Time ts={b.time} />
-          </span>
-        </a>
-      ))}
-    </div>
-  );
+/** Blocks as cubes for the shared BlockRail. Fill is size against a 1 MB block, so empty blocks read as empty. */
+export function railX(blocks: XBlock[], n = 8): RailMined[] {
+  return blocks.slice(0, n).map((b) => ({ height: b.height, href: `/block/${b.height}`, txs: b.txCount, ts: b.time, fill: (b.size || 0) / 1_000_000, size: b.size }));
 }
 
 /** Running balance over the transactions on the first page of history (newest first, with deltas). */
@@ -128,15 +73,6 @@ export function balanceHistory(balance: number, txs: XTx[]): [number, number][] 
   // the balance just before the oldest shown tx, one second earlier
   pts.push([conf[conf.length - 1].time! - 1, Math.max(0, bal)]);
   return pts.reverse();
-}
-
-export function BalanceChart(props: { pts: [number, number][]; c: ChainConf; more: boolean }) {
-  const s = { x: props.pts.map((p) => p[0]), ys: { b: props.pts.map((p) => p[1] / 1e8) } };
-  return (
-    <Card title="Balance history" right={<span class="muted small">{props.more ? `last ${props.pts.length - 1} transactions` : 'all transactions'}</span>}>
-      <TimeChart s={s} lines={[{ key: 'b', name: `Balance (${props.c.ticker})`, color: 's1' }]} fmt={fmtCoins} step zero label={`Balance in ${props.c.ticker}`} height={170} />
-    </Card>
-  );
 }
 
 const fmtCoins = (v: number) => (v === 0 ? '0' : compactLtc(v * 1e8));
@@ -263,29 +199,44 @@ export function InscTiles(props: { items: (InscItem & { more?: number })[]; insc
 // ---------- rich list ----------
 
 function DistCards(props: { c: ChainConf; dist: DistV }) {
-  const { dist } = props;
+  const { dist, c } = props;
+  // Cumulative share at each band's upper rank ("1-25" -> top 25), the way LitecoinScan shows it.
+  let cum = 0, cumBal = 0;
+  const tops: { n: number; pct: number; bal: number }[] = [];
+  for (const t of dist.tiers) {
+    cum += t.percent;
+    cumBal += t.bal;
+    const m = t.label.match(/^\d+\s*-\s*(\d+)$/);
+    if (m) tops.push({ n: Number(m[1]), pct: cum, bal: cumBal });
+  }
+  const shown = tops.filter((t, i) => i === tops.length - 1 || [10, 25, 50, 100, 250, 500, 1000].includes(t.n)).slice(-4);
+  const total = dist.tiers.reduce((x, t) => x + t.percent, 0) || 100;
   return (
-    <Card title="Concentration">
-      <table class="tbl dist">
-        <thead>
-          <tr>
-            <th>Rank band</th>
-            <th class="r">Hold</th>
-            <th class="r">% of supply</th>
-          </tr>
-        </thead>
-        <tbody>
-          {dist.tiers.map((t) => (
-            <tr>
-              <td>{t.label}</td>
-              <td class="r">
-                {compactLtc(t.bal)} {props.c.ticker}
-              </td>
-              <td class="r">{pct(t.percent, 2)}</td>
-            </tr>
+    <Card title="Concentration" right={<span class="muted small">share of supply by rank</span>}>
+      {shown.length ? (
+        <div class="tiles dist-tiles">
+          {shown.map((t) => (
+            <StatTile label={`Top ${num(t.n)}`} value={pct(t.pct, 2)} sub={`${compactLtc(t.bal)} ${c.ticker}`} />
           ))}
-        </tbody>
-      </table>
+        </div>
+      ) : null}
+      <div class="dist-bar" role="img" aria-label={dist.tiers.map((t) => `ranks ${t.label}: ${t.percent.toFixed(2)}%`).join(', ')}>
+        {dist.tiers.map((t, i) => (
+          <i style={`width:${((t.percent / total) * 100).toFixed(2)}%;background:var(--s${(i % 8) + 1})`} title={`Ranks ${t.label}: ${pct(t.percent, 2)}`} />
+        ))}
+      </div>
+      <ul class="dist-key">
+        {dist.tiers.map((t, i) => (
+          <li>
+            <i style={`background:var(--s${(i % 8) + 1})`} />
+            <span>Ranks {t.label}</span>
+            <b>{pct(t.percent, 2)}</b>
+            <span class="muted">
+              {compactLtc(t.bal)} {c.ticker}
+            </span>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }
@@ -398,7 +349,7 @@ export function RichListPage(props: {
             <i style={`width:${Math.min(100, Math.max(0.5, props.progress!.pct)).toFixed(1)}%`} />
           </div>
           <p class="muted small">
-            Block {num(props.progress!.height)} of {num(props.progress!.tip)} ({props.progress!.pct.toFixed(1)}%).
+            Block {num(props.progress!.height)} of {num(props.progress!.tip)} ({props.progress!.pct < 1 ? props.progress!.pct.toFixed(2) : props.progress!.pct.toFixed(1)}%).
           </p>
         </Card>
       ) : null}

@@ -246,7 +246,7 @@ export function TxFlow(props: { tx: Tx; labels: Map<string, Label[]>; self?: str
       </div>
       <footer class="tx-f muted">
         {cb ? null : <>Fee <Amount lit={tx.fee} /> · {(tx.fee / (tx.weight / 4)).toFixed(1)} {C.small}/vB · </>}
-        {tx.status.confirmed ? `${conf.toLocaleString('en-US')} confirmations` : 'in mempool'}
+        {tx.status.confirmed ? `${conf.toLocaleString("en-US")} confirmation${conf === 1 ? '' : 's'}` : 'in mempool'}
       </footer>
     </article>
   );
@@ -294,6 +294,7 @@ const ICONS = {
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
   cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M4 7l8 6 8-6"/>',
 } as const;
 export type IconName = keyof typeof ICONS;
 
@@ -363,6 +364,42 @@ export function SearchHero(props: { title: Child; lead?: Child; placeholder: str
         {props.children}
       </div>
     </section>
+  );
+}
+
+/** The same hero band without a search box (coming-soon and landing pages); children go under the lead. */
+export function HeroBand(props: { kicker?: Child; title: Child; lead?: Child; children?: Child }) {
+  return (
+    <section class="search-hero">
+      <div class="sh-in">
+        {props.kicker ? <p class="sh-kicker">{props.kicker}</p> : null}
+        <h1 class="sh-title">{props.title}</h1>
+        {props.lead ? <p class="sh-lead">{props.lead}</p> : null}
+        {props.children}
+      </div>
+    </section>
+  );
+}
+
+/** Launch-news email form in the hero search style. POSTs to /notify; `website` is a bot trap. */
+export function SignupForm(props: { button: string; note?: Child }) {
+  return (
+    <>
+      <form class="sh-form" method="post" action="/notify">
+        <label class="sr-only" for="notify-email">
+          Email for launch news
+        </label>
+        <span class="sh-ic">
+          <Icon name="mail" size={18} />
+        </span>
+        <input id="notify-email" type="email" name="email" required placeholder="you@example.com" autocomplete="email" />
+        <input type="text" name="website" tabindex={-1} autocomplete="off" class="trap" aria-hidden="true" />
+        <button class="sh-go" type="submit">
+          {props.button}
+        </button>
+      </form>
+      {props.note ? <div class="sh-meta small">{props.note}</div> : null}
+    </>
   );
 }
 
@@ -541,10 +578,10 @@ export function BlockRail(props: { pending?: RailPending[]; mined: RailMined[]; 
                     </b>
                   ) : (
                     <b class="cube-v">
-                      {b.txs.toLocaleString('en-US')} <small>txs</small>
+                      {b.txs.toLocaleString('en-US')} <small>{b.txs === 1 ? 'tx' : 'txs'}</small>
                     </b>
                   )}
-                  {b.medianFee !== null && b.medianFee !== undefined ? <span class="cube-s">{b.txs.toLocaleString('en-US')} txs</span> : b.size ? <span class="cube-s">{bytesTxt(b.size)}</span> : null}
+                  {b.medianFee !== null && b.medianFee !== undefined ? <span class="cube-s">{b.txs.toLocaleString('en-US')} {b.txs === 1 ? 'tx' : 'txs'}</span> : b.size ? <span class="cube-s">{bytesTxt(b.size)}</span> : null}
                   {b.pool ? <span class="cube-s cube-pool">{b.pool}</span> : null}
                   <span class="cube-s cube-age">
                     <Time ts={b.ts} />
@@ -625,6 +662,7 @@ export function AddressHeader(props: {
   pending?: Child;
   facts?: [string, Child][];
   chart?: Child;
+  chartTitle?: Child;
   chartNote?: Child;
 }) {
   const a = props.address;
@@ -671,7 +709,7 @@ export function AddressHeader(props: {
       {props.chart ? (
         <div class="ah-chart">
           <div class="ah-chart-h">
-            <h2>Balance, last 90 days</h2>
+            <h2>{props.chartTitle ?? 'Balance, last 90 days'}</h2>
             {props.chartNote ? <span class="muted small">{props.chartNote}</span> : null}
           </div>
           {props.chart}

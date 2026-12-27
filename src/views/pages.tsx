@@ -686,7 +686,7 @@ export function TxPage(props: { tx: Tx; labels: Map<string, Label[]>; tip: numbe
         </h1>
       </div>
       <div class="stats">
-        <Stat label="Status" value={tx.status.confirmed ? `${num(conf)} confirmations` : 'Unconfirmed'} sub={tx.status.confirmed ? <a href={`/block/${tx.status.block_height}`}>Block #{num(tx.status.block_height!)}</a> : 'in mempool'} />
+        <Stat label="Status" value={tx.status.confirmed ? `${num(conf)} confirmation${conf === 1 ? '' : 's'}` : 'Unconfirmed'} sub={tx.status.confirmed ? <a href={`/block/${tx.status.block_height}`}>Block #{num(tx.status.block_height!)}</a> : 'in mempool'} />
         <Stat label="Time" value={<Time ts={tx.status.block_time} />} sub={tx.status.block_time ? date(tx.status.block_time) : undefined} />
         <Stat label="Amount" value={<Amount lit={totalOut} />} sub={<Usd lit={totalOut} price={props.price} />} />
         <Stat label="Fee" value={cb ? 'none (coinbase)' : <Amount lit={tx.fee} />} sub={cb ? undefined : `${(tx.fee / vsize).toFixed(2)} ${C.small}/vB`} />
@@ -910,7 +910,7 @@ export function BlockPage(props: { block: Block; txs: Tx[]; labels: Map<string, 
       </div>
       <div class="stats">
         <Stat label="Mined" value={<Time ts={b.timestamp} />} sub={date(b.timestamp)} />
-        <Stat label="Transactions" value={num(b.tx_count)} sub={`${num(conf)} confirmations`} />
+        <Stat label="Transactions" value={num(b.tx_count)} sub={`${num(conf)} confirmation${conf === 1 ? '' : 's'}`} />
         <Stat label="Size" value={bytes(b.size)} sub={`${num(b.weight)} WU`} />
         {b.extras?.reward !== undefined ? <Stat label="Reward" value={<Amount lit={b.extras.reward} />} sub={b.extras.totalFees !== undefined ? <>fees <Amount lit={b.extras.totalFees} /></> : undefined} /> : null}
         {b.extras?.totalOutputAmt !== undefined ? <Stat label="Total output" value={`${compactLtc(b.extras.totalOutputAmt)} ${C.ticker}`} sub={<Usd lit={b.extras.totalOutputAmt} price={props.price} />} /> : null}

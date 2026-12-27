@@ -4,6 +4,7 @@ import type { Coin } from '../lib/coin';
 import type { NetStats, RichRow } from '../lib/types';
 import { compactLtc, num, pct, usd } from '../lib/format';
 import { Card, SearchHero } from './ui';
+import { Logo } from './layout';
 import { SITES, type SiteId } from '../lib/sites';
 import type { AltSummary } from '../lib/hubtiles';
 import { MiningPromo } from './mining-hub';
@@ -32,13 +33,15 @@ export interface HubAlt {
   stale: boolean;
 }
 
-/** Ticker initials in the chain accent: a neutral mark, deliberately not any project's logo. */
+/** The site's viewfinder mark (the family logo system, never a project's own logo). */
 function ChainMark(props: { id: SiteId }) {
-  const t = SITES[props.id].ticker || SITES[props.id].word;
-  return <span class="ct-mark">{t.length > 5 ? t.slice(0, 4) : t}</span>;
+  return (
+    <span class="ct-logo">
+      <Logo id={props.id} size={38} />
+    </span>
+  );
 }
 
-/** USD price with enough digits for sub-cent coins. */
 function price(v: number): string {
   if (v >= 1) return usd(v);
   if (v >= 0.01) return '$' + v.toFixed(4);
