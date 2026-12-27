@@ -38,6 +38,13 @@ function ChainMark(props: { id: SiteId }) {
   return <span class="ct-mark">{t.length > 5 ? t.slice(0, 4) : t}</span>;
 }
 
+/** USD price with enough digits for sub-cent coins. */
+function price(v: number): string {
+  if (v >= 1) return usd(v);
+  if (v >= 0.01) return '$' + v.toFixed(4);
+  return '$' + v.toPrecision(3);
+}
+
 function ChainTile(props: { id: SiteId; price: number | null; height: number | null; extra?: string; status: 'live' | 'stale' | 'down' | 'soon' }) {
   const site = SITES[props.id];
   const statusText = { live: 'Live', stale: 'Cached', down: 'Unavailable', soon: 'Coming soon' }[props.status];
@@ -49,9 +56,11 @@ function ChainTile(props: { id: SiteId; price: number | null; height: number | n
           {site.chain}
           <span>{site.name}</span>
         </div>
-        <span class={`ct-status ${props.status === 'live' ? 'live' : ''}`}>{statusText}</span>
       </div>
-      <div class="ct-price">{props.status === 'soon' ? 'Testnet' : props.price ? usd(props.price) : <span class="muted">No price feed</span>}</div>
+      <div class="ct-row">
+        {props.status === 'soon' ? <span class="ct-price">Testnet</span> : props.price ? <span class="ct-price">{price(props.price)}</span> : <span class="ct-price none">No price feed</span>}
+        <span class={`ct-status is-${props.status}`}>{statusText}</span>
+      </div>
       <div class="ct-meta">
         <span>{props.height ? `Block ${num(props.height)}` : props.status === 'soon' ? 'Mainnet pending' : 'Height unknown'}</span>
         {props.extra ? <span>{props.extra}</span> : null}
