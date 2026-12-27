@@ -15,7 +15,7 @@ export interface PageMeta {
   hub?: boolean; // the all-chains pages at the site root (no active coin)
 }
 
-const ASSET_V = '15';
+const ASSET_V = '16';
 
 export function Layout(props: { meta: PageMeta; children: Child }) {
   const { meta } = props;
@@ -102,6 +102,9 @@ export function Layout(props: { meta: PageMeta; children: Child }) {
               <a href="/labels/new">Add a label</a>
               <a href="/api">API</a>
               {C.id === 'ltc' ? <a href="/tx/push">Broadcast tx</a> : null}
+              <a href="/mcp" data-root>
+                MCP server
+              </a>
               <a href="https://github.com/kjniedz/litecoin-explorer">Source</a>
               <span class="muted">Data: {C.sources}</span>
             </div>
@@ -168,6 +171,7 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
               {(meta.coins ?? []).map((k) => (
                 <a href={k.url + '/api'}>{k.name} API</a>
               ))}
+              <a href="/mcp">MCP server</a>
               <a href="https://github.com/kjniedz/litecoin-explorer">Source</a>
             </div>
           </div>

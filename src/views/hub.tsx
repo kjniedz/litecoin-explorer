@@ -156,3 +156,52 @@ export function HubSearchPage(props: { q: string; hits: HubHit[]; coins: { coin:
   );
 }
 
+
+/** Browser view of /mcp: how to connect, and the live tool list. */
+export function McpPage(props: { url: string; tools: { name: string; title?: string; description?: string; inputSchema: { properties?: Record<string, Record<string, unknown>>; required?: string[] } }[] }) {
+  const cfg = JSON.stringify({ mcpServers: { 'scrypt-explorer': { type: 'http', url: props.url } } }, null, 2);
+  return (
+    <>
+      <section class="hero">
+        <h1>MCP server</h1>
+        <p class="lead">
+          Give an AI assistant read access to every chain on this site: rich lists, owner labels, addresses, transactions, blocks, mining, fees and MWEB. Free, no key, read-only. Remote MCP over Streamable HTTP.
+        </p>
+      </section>
+      <Card title="Connect">
+        <p>
+          Server URL: <code>{props.url}</code>
+        </p>
+        <p class="muted small">Claude: Settings, Connectors, Add custom connector, paste the URL. Claude Code:</p>
+        <pre class="code">{`claude mcp add --transport http scrypt-explorer ${props.url}`}</pre>
+        <p class="muted small">Other clients (JSON config):</p>
+        <pre class="code">{cfg}</pre>
+      </Card>
+      <Card title={`Tools (${props.tools.length})`}>
+        <table class="tbl">
+          <tbody>
+            {props.tools.map((t) => (
+              <tr>
+                <td>
+                  <code>{t.name}</code>
+                </td>
+                <td>
+                  <strong>{t.title ?? t.name}</strong>
+                  <div class="small">{t.description}</div>
+                  {t.inputSchema.properties && Object.keys(t.inputSchema.properties).length ? (
+                    <div class="small muted">
+                      Arguments:{' '}
+                      {Object.keys(t.inputSchema.properties)
+                        .map((k) => (t.inputSchema.required?.includes(k) ? k : `${k} (optional)`))
+                        .join(', ')}
+                    </div>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </>
+  );
+}

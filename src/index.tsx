@@ -885,8 +885,48 @@ api.post('/labels/:id/vote', async (c) => {
 });
 
 api.get('/entity/:slug', async (c) => {
-  const { results } = await c.env.DB.prepare(`SELECT * FROM labels WHERE entity = ? AND status != 'hidden' AND score > ?`).bind(c.req.param('slug'), HIDE_SCORE).all<Label>();
-  return c.json({ entity: c.req.param('slug'), data: results.map(pubLabel) });
+  const { results } = await c.env.DB.prepare(
+    `SELECT l.*, r.rank AS rich_rank, r.balance AS rich_balance FROM labels l LEFT JOIN rich_list r ON r.address = l.address
+     WHERE l.entity = ? AND l.status != 'hidden' AND l.score > ? ORDER BY r.balance DESC`,
+  )
+    .bind(c.req.param('slug'), HIDE_SCORE)
+    .all<Label & { rich_rank: number | null; rich_balance: number | null }>();
+  const listed = results.filter((r) => r.rich_balance !== null);
+  return c.json({
+    entity: c.req.param('slug'),
+    rich_list_addresses: listed.length,
+    rich_list_balance: listed.reduce((s, r) => s + (r.rich_balance ?? 0), 0) / LITOSHI,
+    data: results.map((r) => ({ ...pubLabel(r), rank: r.rich_rank, balance: r.rich_balance === null ? null : r.rich_balance / LITOSHI })),
+  });
+});
+
+api.get('/search', async (c) => {
+  const q = (c.req.query('q') ?? '').trim().slice(0, 40);
+  if (q.length < 2) return c.json({ error: 'query too short' }, 400);
+  const like = `%${q.replace(/[%_]/g, '')}%`;
+  const { results } = await c.env.DB.prepare(
+    `SELECT l.*, r.rank AS rich_rank, r.balance AS rich_balance FROM labels l LEFT JOIN rich_list r ON r.address = l.address
+     WHERE (l.name LIKE ? OR l.entity LIKE ?) AND l.status != 'hidden' AND l.score > ? ORDER BY l.status = 'verified' DESC, r.balance DESC, l.score DESC LIMIT 100`,
+  )
+    .bind(like, like, HIDE_SCORE)
+    .all<Label & { rich_rank: number | null; rich_balance: number | null }>();
+  return c.json({ q, data: results.map((r) => ({ ...pubLabel(r), rank: r.rich_rank, balance: r.rich_balance === null ? null : r.rich_balance / LITOSHI })) });
+});
+
+api.get('/block/:id', async (c) => {
+  const id = c.req.param('id');
+  try {
+    const block = await chain.block(/^\d+$/.test(id) ? id : id.toLowerCase(), c.executionCtx);
+    return c.json(block);
+  } catch (e) {
+    if (e instanceof NotFound) return c.json({ error: 'not found' }, 404);
+    throw e;
+  }
+});
+
+api.get('/blocks', async (c) => {
+  const fromQ = c.req.query('from');
+  return c.json({ data: await chain.blocks(fromQ && /^\d+$/.test(fromQ) ? Number(fromQ) : undefined, c.executionCtx) });
 });
 
 api.get('/address/:address', async (c) => {

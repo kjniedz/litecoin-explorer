@@ -14,7 +14,9 @@ import { getStats } from './lib/jobs';
 import { HIDE_SCORE } from './lib/labels';
 import { mweb } from './lib/mweb';
 import { Layout, type PageMeta } from './views/layout';
-import { HubPage, HubSearchPage, type HubCoin, type HubHit } from './views/hub';
+import { HubPage, HubSearchPage, McpPage, type HubCoin, type HubHit } from './views/hub';
+import { handleMcp, toolList, type ApiCall, type McpContext } from './mcp';
+import { clientHash, rateLimit } from './lib/labels';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
@@ -181,9 +183,29 @@ async function hubSearch(env: RootEnv, q: string, ctx: ExecutionContext): Promis
   return hubPage(env, '/search', `Search: ${q}`, <HubSearchPage q={q} hits={hits} coins={coins} />, { q, noindex: true }, hits.length ? 200 : 404);
 }
 
+function mcpContext(env: RootEnv, ctx: ExecutionContext): McpContext {
+  const api: ApiCall = async (coin, path) => {
+    const res = await asCoin(env, coin, (e) => coinApp.fetch(new Request(`https://internal/api/v1${path}`), e, ctx));
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  return { site: root(env), api };
+}
+
+async function mcpFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response> {
+  const m = mcpContext(env, ctx);
+  // A browser opening /mcp gets the docs page; MCP clients POST JSON-RPC.
+  if (req.method === 'GET' && (req.headers.get('accept') ?? '').includes('text/html')) {
+    const tools = await toolList(m);
+    return hubPage(env, '/mcp', 'MCP server', <McpPage url={`${root(env)}/mcp`} tools={tools} />, { description: 'Free read-only MCP server for Litecoin and Dogecoin rich lists, labels and explorer data.' });
+  }
+  const ltc = coinEnv(env, 'ltc');
+  return handleMcp(req, m, async () => rateLimit(ltc.DB, `mcp:${await clientHash(req, ltc)}`, 120, 60));
+}
+
 async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response | null> {
   const url = new URL(req.url);
   const p = url.pathname;
+  if (p === '/mcp' || p === '/mcp/') return mcpFetch(req, env, ctx);
   if (p === '/') {
     const coins = await Promise.all(COIN_IDS.map((id) => hubCoin(env, id, ctx)));
     return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} />);

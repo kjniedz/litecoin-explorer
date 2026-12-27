@@ -374,3 +374,4 @@ h3.spaced { margin-top: 18px; }
 @media (max-width: 520px) { .hub-grid { grid-template-columns: 1fr; } }
 .hub-card .mini-stats > div { display: flex; flex-direction: column; gap: 2px; }
 .hub-card .mini-stats strong { font-size: 1.05rem; }
+pre.code { background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: .85rem; }
