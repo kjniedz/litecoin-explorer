@@ -23,6 +23,7 @@ import { AboutPage, DevelopersPage, FAQ, InvoicePage, PricingPage } from './view
 import { CHAIN_SITE_IDS, origin, originFrom, SITES, siteForHost, siteOfPath, type Site, type SiteId } from './lib/sites';
 import { chainSiteFetch } from './views/soon';
 import './views/litvm';
+import './esplora';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
