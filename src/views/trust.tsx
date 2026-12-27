@@ -293,7 +293,8 @@ export function StatusPage(props: { r: StatusReport }) {
       </section>
       <div class="status-grid">
         {SITE_ORDER.map((id) => {
-          const list = r.sources.filter((s) => s.sites.includes(id));
+          // The hub card lists only what nothing else shows (merge-mined coin explorers and price feeds).
+          const list = r.sources.filter((s) => (id === 'hub' ? s.sites.length === 1 && s.sites[0] === 'hub' : s.sites.includes(id)));
           if (!list.length) return null;
           const worst = list.some((s) => s.status === 'down') ? 'down' : list.some((s) => s.status === 'degraded') ? 'degraded' : list.every((s) => s.status === 'unknown') ? 'unknown' : 'ok';
           return (
@@ -301,7 +302,7 @@ export function StatusPage(props: { r: StatusReport }) {
               title={
                 <span class="status-site">
                   <Logo id={id} size={22} />
-                  {id === 'hub' ? 'Merge mining and prices' : SITES[id].name}
+                  {id === 'hub' ? 'Merge mining dashboard and prices' : SITES[id].name}
                 </span>
               }
               right={<Dot level={worst as Level} />}

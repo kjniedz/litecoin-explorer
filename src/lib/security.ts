@@ -53,7 +53,7 @@ export function csp(opts: { nonce: string; host: string; embed: boolean }): stri
   return d.map(([k, v]) => (v ? `${k} ${v}` : k)).join('; ');
 }
 
-const PERMISSIONS = 'accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(), interest-cohort=(), browsing-topics=()';
+const PERMISSIONS = 'accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()';
 
 /** Add the security headers to a response (a fresh, mutable copy). */
 export function secure(res: Response, url: URL, n: string): Response {

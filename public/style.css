@@ -925,3 +925,10 @@ form.inline, .rank-jump { align-items: stretch; }
   .status-grid { grid-template-columns: minmax(0, 1fr); }
   .legal-tbl td:first-child { min-width: 110px; }
 }
+@media (max-width: 520px) {
+  .legal-tbl thead { display: none; }
+  .legal-tbl tr { display: grid; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .legal-tbl tr:last-child { border-bottom: 0; }
+  .legal-tbl td { border-bottom: 0; padding: 0; min-width: 0; }
+  .legal-tbl td + td { color: var(--muted); }
+}
