@@ -3,7 +3,7 @@
 import type { Child } from 'hono/jsx';
 import { Card, HeroBand, Icon, Time } from './ui';
 import { Logo } from './layout';
-import { LIMITS } from '../lib/billing';
+import { LIMITS, PAID_TIERS, TIERS } from '../lib/billing';
 import { CHAIN_SITE_IDS, SITES, SITE_IDS, type SiteId } from '../lib/sites';
 import { MARK_COLOR } from '../lib/marks';
 import type { Level, StatusReport } from '../lib/health';
@@ -37,11 +37,12 @@ function Sec(props: { id: string; title: string; children: Child }) {
 // ---------- terms ----------
 
 export function TermsPage() {
+  const paid = PAID_TIERS.map((t) => TIERS[t]);
   return (
     <div class="narrow prose legal">
-      <HeroBand kicker="Legal" title="Terms of use" lead={<>These terms cover the {SITES.hub.name} family of explorers ({DOMAINS.join(', ')}), their JSON API, API Pro and the MCP server. Using any of them means you accept these terms.</>} />
+      <HeroBand kicker="Legal" title="Terms of use" lead={<>These terms cover the {SITES.hub.name} family of explorers ({DOMAINS.join(', ')}), their JSON API, paid API plans and the MCP server. Using any of them means you accept these terms.</>} />
       <Updated />
-      <Toc items={[['service', 'The service'], ['advice', 'Not financial advice'], ['warranty', 'No warranty'], ['api', 'API and MCP'], ['pro', 'API Pro'], ['use', 'Acceptable use'], ['labels', 'Labels and content'], ['liability', 'Liability'], ['changes', 'Changes and contact']]} />
+      <Toc items={[['service', 'The service'], ['advice', 'Not financial advice'], ['warranty', 'No warranty'], ['api', 'API and MCP'], ['pro', 'Paid API plans'], ['sponsors', 'Sponsors and affiliates'], ['use', 'Acceptable use'], ['labels', 'Labels and content'], ['liability', 'Liability'], ['changes', 'Changes and contact']]} />
       <Sec id="service" title="The service">
         <p>The sites show public blockchain data for Litecoin, Dogecoin, Bellscoin, Pepecoin, Dingocoin and LitVM: blocks, transactions, addresses, rich lists, address labels and network statistics. They are free to use and need no account.</p>
         <p>{SITES.hub.name} is an independent project. It is not affiliated with, endorsed by or connected to {SITES.hub.owners}. Chain names are used only to describe which chain the data comes from.</p>
@@ -58,19 +59,27 @@ export function TermsPage() {
       </Sec>
       <Sec id="api" title="API and MCP server">
         <ul class="ticks">
-          <li>The free API allows {LIMITS.free.perMin} requests a minute per IP address and the MCP server {LIMITS.free.mcpPerMin} calls a minute. Limits can change to protect the service; the current values are on the <a href="/developers">API docs</a> and in the response headers.</li>
-          <li>You may use API and MCP data in your own apps, sites, research and bots, including commercial ones. A link back to the site you used is appreciated.</li>
-          <li>Do not resell or proxy bulk access to the API itself, rotate IP addresses or keys to get around rate limits, or share an API Pro key publicly.</li>
+          <li>
+            The free API allows {TIERS.free.perMin} requests a minute and {TIERS.free.perDay?.toLocaleString('en-US')} a day per IP address, and the MCP server {TIERS.free.mcpPerMin} calls a minute. Limits can change to protect the service; the current values are on the <a href="/developers">API docs</a> and in the response headers.
+          </li>
+          <li>The free API is for personal projects, research, journalism, open source and free community tools. Using it inside a product or service you charge for needs a plan that allows commercial use (see below).</li>
+          <li>Do not resell or proxy bulk access to the API itself, rotate IP addresses or keys to get around rate limits, or share an API key publicly.</li>
           <li>The API and MCP server can change. We try to keep the v1 paths stable and to announce breaking changes in the repository first.</li>
         </ul>
       </Sec>
-      <Sec id="pro" title="API Pro">
+      <Sec id="pro" title="Paid API plans">
         <ul class="ticks">
-          <li>API Pro raises the limits to {LIMITS.pro.perMin} requests a minute and larger pages, for the period you pay for. It is paid in LTC or DOGE through an invoice with an exact amount.</li>
-          <li>The key is shown once, on the paid invoice page. Keep the invoice link private: anyone with it can see the key. We store only a hash of the key and cannot show it again.</li>
-          <li>On-chain payments cannot be reversed, so payments are final once a key is issued, except where the law requires otherwise. If an invoice was paid but no key appeared, <a href="/contact">contact us</a> with the invoice id and transaction id.</li>
-          <li>We may suspend a key that breaks these terms or puts the service at risk.</li>
+          <li>
+            Paid plans ({paid.map((t) => t.name).join(', ')}) raise the limits for the period you pay for, from {TIERS.hobby.perMin.toLocaleString('en-US')} to {TIERS.data.perMin.toLocaleString('en-US')} requests a minute. {paid.filter((t) => !t.commercial).map((t) => t.name).join(' and ')} keys are for non-commercial use; {paid.filter((t) => t.commercial).map((t) => t.name).join(' and ')} keys may be used in commercial products and services. Current prices and limits are on the <a href="/pricing">pricing page</a>.
+          </li>
+          <li>Plans are prepaid in LTC or DOGE through an invoice with an exact amount, and are not renewed automatically. Prices can change, but never for time you have already paid for.</li>
+          <li>The key is shown on the paid invoice page until you hide it. Keep the invoice link private: anyone with it can see the key while it is shown. We store only a hash of the key and cannot show it again once hidden.</li>
+          <li>On-chain payments cannot be reversed by us. If a payment goes wrong, an invoice was paid but no key appeared, or the service fails you in the first 7 days of a new plan, <a href="/contact">contact us</a> with the invoice link and it will be sorted out.</li>
+          <li>We aim for high availability but do not offer an uptime guarantee outside Enterprise agreements. We may suspend a key that breaks these terms or puts the service at risk.</li>
         </ul>
+      </Sec>
+      <Sec id="sponsors" title="Sponsors and affiliate links">
+        <p>Sponsored placements are always labelled "Sponsored". Links marked as affiliate links may earn the site a commission. Sponsors and affiliates never influence data, labels or rankings, and showing one is not an endorsement.</p>
       </Sec>
       <Sec id="use" title="Acceptable use">
         <p>Do not:</p>
@@ -86,7 +95,7 @@ export function TermsPage() {
         <p>Inscriptions and other data written to a blockchain are created by third parties. The explorers display them as they are, untrusted markup only inside a sandboxed frame, and do not endorse them. To report content that is illegal, <a href="/contact">contact us</a>.</p>
       </Sec>
       <Sec id="liability" title="Limitation of liability">
-        <p>To the fullest extent the law allows, the operator of the sites is not liable for any loss arising from use of the sites, the API or the data, including trading losses, lost funds, lost profits or data errors. Where liability cannot be excluded, it is limited to the amount you paid for API Pro in the twelve months before the claim.</p>
+        <p>To the fullest extent the law allows, the operator of the sites is not liable for any loss arising from use of the sites, the API or the data, including trading losses, lost funds, lost profits or data errors. Where liability cannot be excluded, it is limited to the amount you paid for API plans in the twelve months before the claim.</p>
       </Sec>
       <Sec id="changes" title="Changes and contact">
         <p>We may update these terms. The date at the top shows the latest version, and the history is public in the repository. Questions go to the <a href="/contact">contact page</a>.</p>
@@ -136,18 +145,18 @@ export function PrivacyPage(props: { analytics: boolean; email?: string }) {
               </tr>
               <tr>
                 <td>A salted hash of your IP address</td>
-                <td>When you submit or vote on a label, call the MCP server or create an invoice</td>
+                <td>When you submit or vote on a label, call the free API or the MCP server, send an interest form or create an invoice</td>
                 <td>Rate limiting and stopping duplicate votes. The hash cannot be turned back into the address without our secret salt.</td>
               </tr>
               <tr>
-                <td>Email address and the site you signed up on</td>
-                <td>Only if you join a launch-news list (for example on litvmscan.com)</td>
-                <td>To send that one launch announcement</td>
+                <td>Email address and the list you signed up for</td>
+                <td>Only if you join a launch-news list (for example on litvmscan.com), ask to hear about paid alerts, or request a sponsor quote</td>
+                <td>To send that announcement or answer that request</td>
               </tr>
               <tr>
-                <td>API Pro invoices: coin, amount, payment address, paying transaction id, dates</td>
+                <td>API plan invoices: coin, amount, payment address, paying transaction id, dates</td>
                 <td>When you create an invoice</td>
-                <td>To detect the payment and issue the key. No name or email is asked for.</td>
+                <td>To detect the payment and issue the key. No name is asked for; an email address is stored only if you choose to add one for renewal reminders.</td>
               </tr>
               <tr>
                 <td>API keys, stored only as a SHA-256 hash with their expiry date</td>
@@ -167,8 +176,9 @@ export function PrivacyPage(props: { analytics: boolean; email?: string }) {
         <ul class="ticks">
           <li>Workers request logs: up to 7 days, then deleted by Cloudflare.</li>
           <li>Rate limit counters: overwritten when each window ends (one minute to one hour).</li>
-          <li>Launch-news emails: until the launch email is sent, or sooner if you ask.</li>
-          <li>Invoices and key hashes: kept while the key is valid and for accounting afterwards. They hold no personal details beyond public blockchain transactions.</li>
+          <li>Daily free API counters (keyed by a salted IP hash): deleted after 7 days.</li>
+          <li>Launch-news, alerts-interest and quote emails: until the announcement is sent or the request answered, or sooner if you ask.</li>
+          <li>Invoices and key hashes: kept while the key is valid and for accounting afterwards. They hold no personal details beyond public blockchain transactions and the optional reminder email, which you can clear on the invoice page.</li>
           <li>Labels and votes: kept as part of the public registry. Ask us to remove a label that is about you.</li>
           <li>Analytics: aggregate only, kept by Cloudflare under its own retention.</li>
         </ul>
@@ -200,7 +210,7 @@ export function ContactPage(props: { email?: string }) {
   const e = props.email;
   return (
     <div class="narrow prose legal">
-      <HeroBand kicker="Contact" title={`Contact ${SITES.hub.name}`} lead="Bugs, wrong labels, API Pro payments, press and security reports. Pick the channel that fits." />
+      <HeroBand kicker="Contact" title={`Contact ${SITES.hub.name}`} lead="Bugs, wrong labels, API plan payments, press and security reports. Pick the channel that fits." />
       <div class="contact-grid">
         {e ? (
           <a class="contact-card" href={`mailto:${e}`}>
@@ -235,7 +245,7 @@ export function ContactPage(props: { email?: string }) {
             <strong>Bug or broken page.</strong> <a href={`${REPO}/issues/new`}>Open an issue</a> with the URL and, if the page showed one, the request id.
           </li>
           <li>
-            <strong>API Pro payment.</strong> {e ? <a href={`mailto:${e}`}>Email us</a> : <a href={`${REPO}/issues`}>Open an issue</a>} with the invoice id and the transaction id. Never send the API key itself.
+            <strong>API plan payment.</strong> {e ? <a href={`mailto:${e}`}>Email us</a> : <a href={`${REPO}/issues`}>Open an issue</a>} with the invoice id and the transaction id. Never send the API key itself.
           </li>
           <li>
             <strong>Press and brand.</strong> Logos, colors and naming rules are on the <a href="/brand">brand page</a>.

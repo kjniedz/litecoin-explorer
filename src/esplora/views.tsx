@@ -204,7 +204,7 @@ export function InscGrid(props: { items: InscItem[]; insc: InscConf }) {
 
 // ---------- home ----------
 
-export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[]; insc: InscItem[] | null; big: BigTxV[] | null; miners: MinerV[] | null; cols?: CollectionV[]; days?: DayV[]; rich?: RichRowV[]; supply?: number | null }) {
+export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[]; insc: InscItem[] | null; big: BigTxV[] | null; miners: MinerV[] | null; cols?: CollectionV[]; days?: DayV[]; rich?: RichRowV[]; supply?: number | null; promo?: Child }) {
   const { c, stats: s, blocks } = props;
   const latest = blocks[0];
   const span = blocks.length > 1 ? (blocks[0].time - blocks[blocks.length - 1].time) / (blocks.length - 1) : 0;
@@ -249,6 +249,7 @@ export function HomePage(props: { c: ChainConf; stats: XStats; blocks: XBlock[];
         {s.difficulty ? <StatTile label="Difficulty" value={compactLtc(s.difficulty * 1e8)} sub={s.hashrate ? `hashrate ${hashrate(s.hashrate)}` : undefined} /> : null}
         <StatTile label="Block time" value={span ? `${(span / 60).toFixed(1)} min` : `${c.blockSeconds / 60} min`} sub={`target ${c.blockSeconds / 60} min, last ${blocks.length} blocks`} />
       </div>
+      {props.promo ?? null}
       {blocks.length ? (
         <BlockRail title={`${c.name} blocks`} mined={railX(blocks)} nextSince={latest?.time ?? null} blockSeconds={c.blockSeconds} live right={<a href="/blocks">All blocks →</a>} />
       ) : null}

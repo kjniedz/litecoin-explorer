@@ -22,9 +22,21 @@ export interface Env {
   DONATE_DOGE?: string;
   PAY_LTC?: string; // API Pro payment addresses; unset = that coin is not offered
   PAY_DOGE?: string;
-  API_PLAN?: 'free' | 'pro';
-  RL_FREE?: RateLimit; // Workers rate limiting bindings for the API
-  RL_PRO?: RateLimit; // set per request by worker.tsx after the API key check
+  API_PLAN?: 'free' | 'hobby' | 'builder' | 'business' | 'data'; // API tier, set per request by worker.tsx after the key check
+  RL_FREE?: RateLimit; // Workers rate limiting bindings for the API, one per tier (src/lib/billing.ts TIERS)
+  RL_PRO?: RateLimit; // Hobby (named before tiers existed)
+  RL_BUILDER?: RateLimit;
+  RL_BUSINESS?: RateLimit;
+  RL_DATA?: RateLimit;
+  HUB_DB?: D1Database; // the Litecoin database, home of billing and site config (promo slots); set by worker.tsx
+  ADVERTISE_EMAIL?: string; // sponsor enquiries; empty hides the mailto on /advertise
+  ALERT_MIN_USD?: string; // whale alert bots: smallest move posted, in USD (default 1000000)
+  TELEGRAM_BOT_TOKEN?: string; // whale alert bot secrets (docs/bots.md); unset = that bot is off
+  TELEGRAM_CHAT_ID?: string;
+  X_API_KEY?: string;
+  X_API_SECRET?: string;
+  X_ACCESS_TOKEN?: string;
+  X_ACCESS_SECRET?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;
 }

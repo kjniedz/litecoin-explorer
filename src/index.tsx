@@ -19,7 +19,7 @@ import { BlockFeesSection, BroadcastPage, GRAPHS, graphBody, GraphsPage, MiningP
 import { allLabelsForAddress, clientHash, labelsFor, myVotes, rateLimit, submitLabel, verifyTurnstile, vote, HIDE_SCORE } from './lib/labels';
 import { day, LITOSHI } from './lib/format';
 import { Layout, type PageMeta } from './views/layout';
-import { LIMITS } from './lib/billing';
+import { LIMITS, limitsFor } from './lib/billing';
 import { SITES, type SiteId } from './lib/sites';
 import { SiteAbout } from './views/soon';
 import { whaleRoutes } from './whales-routes';
@@ -28,6 +28,10 @@ import { featureApi, featurePages, featureSitemap } from './features';
 import { syncDaily } from './lib/daily';
 import { EntityPage } from './views/features';
 import { MwebFlowsCard } from './views/mweb';
+import { revenueRoutes } from './revenue-routes';
+import { promoFor } from './lib/promo';
+import { PromoRow, ShareRank, SponsorSlot, BuySwap } from './views/revenue';
+import { topPct } from './embeds';
 import { WhaleMovesCard } from './views/whales';
 import { NotFoundCard, RetryCard } from './views/ui';
 import { logEvent, requestId } from './lib/health';
@@ -190,6 +194,7 @@ app.get('/', async (c) => {
     mwebBalance(c),
     listWhales(c.env.DB, { limit: 6 }).catch(() => []),
   ]);
+  const promo = await promoFor(c.env.HUB_DB, COIN.id as SiteId);
   const [fees, diff, price, pending, hist, top100] = await Promise.all([
     COIN.id === 'ltc' ? chain.fees(c.executionCtx).catch(() => null) : null,
     COIN.id === 'ltc' ? space.diffAdj(c.executionCtx).catch(() => null) : null,
@@ -202,7 +207,7 @@ app.get('/', async (c) => {
   return page(
     c,
     `${COIN.name} Explorer and Rich List`,
-    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees: fees ? projectedFees(fees, pending) : null, diff, price } : null} whales={<WhaleMovesCard rows={whales} labels={labels} price={stats?.price_usd ?? 0} />} hist={hist} top100={top100} pending={pending} />,
+    <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees: fees ? projectedFees(fees, pending) : null, diff, price } : null} whales={<WhaleMovesCard rows={whales} labels={labels} price={stats?.price_usd ?? 0} />} hist={hist} top100={top100} pending={pending} promo={<PromoRow site={COIN.id as SiteId} sponsor={promo.sponsor} links={promo.affiliates} />} />,
     { description: `${COIN.name} (${COIN.ticker}) block explorer and rich list: the top 10,000 ${COIN.ticker} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''}, live blocks and a free API.`, crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`]] },
   );
 });
@@ -301,7 +306,7 @@ app.get('/address/:addr', async (c) => {
   if (a !== c.req.param('addr')) return c.redirect(`/address/${a}`, 301);
   const after = c.req.query('after');
   try {
-    const [stats, txPage, tip, price, labels, rankRow, info, flows, daily] = await Promise.all([
+    const [stats, txPage, tip, price, labels, rankRow, info, flows, daily, promo, netStats] = await Promise.all([
       chain.address(a, c.executionCtx),
       chain.addressTxs(a, after && /^([0-9a-f]{64}|\d{1,6})$/.test(after) ? after : undefined, c.executionCtx),
       chain.tipHeight(c.executionCtx).catch(() => 0),
@@ -317,6 +322,8 @@ app.get('/address/:addr', async (c) => {
             .all<{ day: string; balance: number }>()
             .then((r) => r.results)
             .catch(() => [] as { day: string; balance: number }[]),
+      promoFor(c.env.HUB_DB, COIN.id as SiteId),
+      getStats(c.env, c.executionCtx).catch(() => null),
     ]);
     const txs = txPage.txs;
     if (!stats.chain_stats.tx_count && info?.tx_count) stats.chain_stats.tx_count = info.tx_count;
@@ -393,8 +400,20 @@ app.get('/address/:addr', async (c) => {
         turnstileKey={c.env.TURNSTILE_SITE_KEY}
         related={related}
         mwebFlows={flows && (flows.totals.in_n || flows.totals.out_n) ? { flows: flows.rows, totals: flows.totals, labels: ioLabels, self: a } : null}
+        promo={
+          <>
+            {rankRow && !after ? <ShareRank site={COIN.id as SiteId} address={a} rank={rankRow.rank} topPct={topPct(rankRow.rank, netStats?.hodling_addresses || null)} /> : null}
+            <SponsorSlot site={COIN.id as SiteId} sponsor={promo.sponsor} />
+            <BuySwap site={COIN.id as SiteId} links={promo.affiliates} />
+          </>
+        }
       />,
-      { description: `${COIN.name} address ${a}${top ? ` labelled ${top}` : ''}: balance, labels and transaction history.`, noindex: !!after },
+      {
+        description: `${COIN.name} address ${a}${top ? ` labelled ${top}` : ''}${rankRow ? `, rank #${rankRow.rank.toLocaleString('en-US')} on the rich list` : ''}: balance, labels and transaction history.`,
+        noindex: !!after,
+        // Ranked addresses share their rank card (rendered at the edge); the v= tail refreshes previews when the rank moves.
+        image: rankRow && !after ? `/card/${a}.png?v=${rankRow.rank}` : undefined,
+      },
     );
   } catch (e) {
     if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Address not found" body={`This does not look like a valid ${COIN.name} address. Check it for typos, or search for it instead.`} />, { noindex: true }, 404);
@@ -944,7 +963,7 @@ const api = new Hono<AppEnv>();
 api.use('*', cors());
 featureApi(api);
 
-const caps = (c: { env: Env }) => (c.env.API_PLAN === 'pro' ? LIMITS.pro : LIMITS.free);
+const caps = (c: { env: Env }) => limitsFor(c.env.API_PLAN);
 
 api.get('/rich-list', async (c) => {
   const limit = Math.min(caps(c).rows, Math.max(1, Number(c.req.query('limit')) || 100));
@@ -1201,6 +1220,7 @@ api.get('/mining', async (c) => {
 });
 
 whaleRoutes(app, api, page);
+revenueRoutes(app, api);
 
 app.route('/api/v1', api);
 

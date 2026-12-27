@@ -46,10 +46,14 @@
       "migrations_dir": "migrations-alts"
     }
   ],
-  // API rate limits per minute (free per IP, Pro per key); keep in step with LIMITS in src/lib/billing.ts
+  // API rate limits per minute, one binding per tier (free per IP, paid per key); keep in step with TIERS in
+  // src/lib/billing.ts. RL_PRO is the Hobby tier (named before tiers existed). The free daily cap is counted in D1.
   "ratelimits": [
     { "name": "RL_FREE", "namespace_id": "4401", "simple": { "limit": 60, "period": 60 } },
-    { "name": "RL_PRO", "namespace_id": "4402", "simple": { "limit": 600, "period": 60 } }
+    { "name": "RL_PRO", "namespace_id": "4402", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RL_BUILDER", "namespace_id": "4403", "simple": { "limit": 1500, "period": 60 } },
+    { "name": "RL_BUSINESS", "namespace_id": "4404", "simple": { "limit": 3000, "period": 60 } },
+    { "name": "RL_DATA", "namespace_id": "4405", "simple": { "limit": 6000, "period": 60 } }
   ],
   "triggers": {
     // */5: address enrichment + network stats; :07 hourly: rich list refresh (every chain);
@@ -63,7 +67,11 @@
     "DONATE_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p",
     "PAY_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p",
     "DONATE_DOGE": "DDRoTchBFhDvyBXABNTvTpc2RySvGpngzY",
-    "PAY_DOGE": "DDRoTchBFhDvyBXABNTvTpc2RySvGpngzY"
+    "PAY_DOGE": "DDRoTchBFhDvyBXABNTvTpc2RySvGpngzY",
+    // Sponsor enquiries on /advertise; empty hides the mailto and shows a quote request form instead
+    "ADVERTISE_EMAIL": "",
+    // Whale alert bots (docs/bots.md): smallest move posted, in USD. The bots stay off until their secrets are set.
+    "ALERT_MIN_USD": "1000000"
   },
   "env": {
     // The old Dogecoin-only Worker: redirects everything to dogecoinscan.com

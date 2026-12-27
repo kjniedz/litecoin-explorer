@@ -18,8 +18,10 @@ import { Layout, type PageMeta } from './views/layout';
 import { HubPage, HubSearchPage, McpPage, type HubCoin, type HubHit } from './views/hub';
 import { handleMcp, toolList, type ApiCall, type McpContext } from './mcp';
 import { clientHash, rateLimit } from './lib/labels';
-import { checkInvoice, claimInvoice, createInvoice, gate, getInvoice, keyFrom, LIMITS, lookupKey, mintKey, sweepInvoices, type BillingEnv, type PayCoin } from './lib/billing';
-import { AboutPage, DevelopersPage, FAQ, InvoicePage, PricingPage } from './views/site';
+import { checkInvoice, claimInvoice, createInvoice, gate, getInvoice, hideKey, isPaidTier, keyById, keyFrom, LIMITS, lookupKey, mintKey, pruneUsage, setInvoiceEmail, sweepInvoices, TIERS, usageToday, type BillingEnv, type PayCoin, type RateLimits, type Tier } from './lib/billing';
+import { AboutPage, DevelopersPage, FAQ, InvoicePage, PricingPage, receiptText } from './views/site';
+import { AdvertisePage, interestNote, WIDGET_CHAINS, WidgetsPage } from './views/revenue';
+import { promoAdmin } from './lib/promo';
 import { CHAIN_SITE_IDS, origin, originFrom, SITES, siteForHost, siteOfPath, type Site, type SiteId } from './lib/sites';
 import { chainSiteFetch } from './views/soon';
 import './views/litvm';
@@ -65,7 +67,7 @@ function coinLinks(env: RootEnv, on?: SiteId) {
   return CHAIN_SITE_IDS.map((id) => ({ id, name: SITES[id].chain, url: `/${id}`, on: id === on }));
 }
 
-function coinEnv(env: RootEnv, id: CoinId, plan: 'free' | 'pro' = 'free'): Env {
+function coinEnv(env: RootEnv, id: CoinId, plan: Tier = 'free'): Env {
   return {
     ...(env as unknown as Env),
     DB: dbFor(env, id),
@@ -75,6 +77,7 @@ function coinEnv(env: RootEnv, id: CoinId, plan: 'free' | 'pro' = 'free'): Env {
     ROOT_URL: origin(id),
     HUB_NAME: SITES[id].name,
     API_PLAN: plan,
+    HUB_DB: env.DB_LTC,
     SISTER_URL: undefined,
     SISTER_NAME: undefined,
     COIN_LINKS: coinLinks(env, id),
@@ -82,7 +85,7 @@ function coinEnv(env: RootEnv, id: CoinId, plan: 'free' | 'pro' = 'free'): Env {
 }
 
 /** Run fn as coin `id`: AsyncLocalStorage context plus the legacy module setters. */
-function asCoin<T>(env: RootEnv, id: CoinId, fn: (e: Env) => T, plan: 'free' | 'pro' = 'free'): T {
+function asCoin<T>(env: RootEnv, id: CoinId, fn: (e: Env) => T, plan: Tier = 'free'): T {
   const e = coinEnv(env, id, plan);
   return runAs({ coin: id, db: e.DB }, () => {
     useEnv(e);
@@ -134,7 +137,8 @@ function rewrite(res: Response, cur: Site, url: URL, env?: RootEnv, n?: string):
   const rw = new HTMLRewriter()
     .on('a[href]', new Linker('href', cur, url))
     .on('link[href]', new Linker('href', cur, url))
-    .on('form[action]', new Linker('action', cur, url));
+    .on('form[action]', new Linker('action', cur, url))
+    .on('iframe[src]', new Linker('src', cur, url));
   // Script nonce for the CSP, search engine verification metas and the analytics beacon.
   if (env && n) {
     const h = headHandlers(env as unknown as Record<string, unknown>, cur.id, n);
@@ -146,10 +150,10 @@ function rewrite(res: Response, cur: Site, url: URL, env?: RootEnv, n?: string):
 async function coinFetch(id: CoinId, req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
   // JSON API: key check and rate limit before the coin app sees the request.
-  let plan: 'free' | 'pro' = 'free';
+  let plan: Tier = 'free';
   let extra: Record<string, string> = {};
   if (url.pathname.startsWith('/api/v1/')) {
-    const g = await gate(req, env.DB_LTC, { free: env.RL_FREE, pro: env.RL_PRO }, root(env));
+    const g = await gate(req, env.DB_LTC, rateLimits(env), root(env), ctx, env.ADMIN_TOKEN);
     if (g.res) return g.res;
     plan = g.plan;
     extra = g.headers;
@@ -161,6 +165,9 @@ async function coinFetch(id: CoinId, req: Request, env: RootEnv, ctx: ExecutionC
   }
   return res;
 }
+
+/** Workers rate limiting bindings by tier (wrangler.jsonc "ratelimits"). */
+const rateLimits = (env: RootEnv): RateLimits => ({ RL_FREE: env.RL_FREE, RL_PRO: env.RL_PRO, RL_BUILDER: env.RL_BUILDER, RL_BUSINESS: env.RL_BUSINESS, RL_DATA: env.RL_DATA });
 
 // ---------- all-chains pages ----------
 
@@ -273,7 +280,7 @@ async function hubSearch(env: RootEnv, q: string, ctx: ExecutionContext): Promis
 
 function mcpContext(env: RootEnv, ctx: ExecutionContext): McpContext {
   const api: ApiCall = async (coin, path) => {
-    const res = await asCoin(env, coin, (e) => coinApp.fetch(new Request(`https://internal/api/v1${path}`), e, ctx), 'pro');
+    const res = await asCoin(env, coin, (e) => coinApp.fetch(new Request(`https://internal/api/v1${path}`), e, ctx), 'hobby');
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   return { site: root(env), api };
@@ -290,7 +297,8 @@ async function mcpFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   const key = keyFrom(req);
   const k = key && key !== 'invalid' ? await lookupKey(env.DB_LTC, key) : null;
   if (k && k.expires_at > Date.now() / 1000) {
-    return handleMcp(req, m, async () => (env.RL_PRO ? (await env.RL_PRO.limit({ key: `mcp:${k.id}` })).success : true));
+    const rl = rateLimits(env)[TIERS[k.plan].binding];
+    return handleMcp(req, m, async () => (rl ? (await rl.limit({ key: `mcp:${k.id}` })).success : true));
   }
   return handleMcp(req, m, async () => rateLimit(ltc.DB, `mcp:${await clientHash(req, ltc)}`, LIMITS.free.mcpPerMin, 60));
 }
@@ -322,7 +330,7 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
     return new Response(`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /pay/\nDisallow: /pricing/checkout\nDisallow: /admin/\nDisallow: /api/key\nSitemap: ${root(env)}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
   }
   if (p === '/sitemap-site.xml') {
-    const urls = ['/', '/about', '/developers', '/pricing', '/mcp', ...MINING_PATHS, ...TRUST_PATHS].map((u) => `<url><loc>${root(env)}${u}</loc></url>`).join('');
+    const urls = ['/', '/about', '/developers', '/pricing', '/mcp', '/advertise', '/widgets', ...MINING_PATHS, ...TRUST_PATHS].map((u) => `<url><loc>${root(env)}${u}</loc></url>`).join('');
     return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
   }
   if (p === '/sitemap.xml') {
@@ -363,7 +371,7 @@ function wellKnown(p: string, host: string, env: RootEnv): Response | null {
 
 async function trustFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: string): Promise<Response | null> {
   const crumbs = (name: string): [string, string][] => [['Home', '/'], [name, p]];
-  if (p === '/terms') return hubPage(env, p, 'Terms of use', <TermsPage />, { description: 'Terms of use for the ScryptScan explorers, JSON API, API Pro and MCP server: acceptable use, no warranty, not financial advice.', crumbs: crumbs('Terms') });
+  if (p === '/terms') return hubPage(env, p, 'Terms of use', <TermsPage />, { description: 'Terms of use for the ScryptScan explorers, JSON API, paid API plans, sponsors and the MCP server: acceptable use, no warranty, not financial advice.', crumbs: crumbs('Terms') });
   if (p === '/privacy') return hubPage(env, p, 'Privacy policy', <PrivacyPage analytics={Object.keys(env).some((k) => k.startsWith('CF_BEACON_TOKEN'))} email={env.CONTACT_EMAIL} />, { description: 'What the ScryptScan explorers collect (no cookies, no trackers), how long it is kept and how to reach us.', crumbs: crumbs('Privacy') });
   if (p === '/contact') return hubPage(env, p, 'Contact', <ContactPage email={env.CONTACT_EMAIL} />, { description: 'Contact ScryptScan: bug reports, label corrections, API Pro payments, press and security reports.', crumbs: crumbs('Contact') });
   if (p === '/brand') return hubPage(env, p, 'Brand kit', <BrandPage />, { description: 'ScryptScan brand kit: logo downloads, colors, naming rules and the not-affiliated statement for every explorer in the family.', crumbs: crumbs('Brand') });
@@ -442,24 +450,32 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
     });
   }
   if (p === '/pricing' && req.method === 'GET') {
-    return hubPage(env, p, 'API Pro pricing', <PricingPage pay={{ ltc: env.PAY_LTC, doge: env.PAY_DOGE }} />, {
-      description: 'API Pro for the ScryptScan Litecoin and Dogecoin API: higher rate limits and bigger pages, paid in LTC or DOGE with no account.',
-      crumbs: [['Home', '/'], ['Developers', '/developers'], ['API Pro', '/pricing']],
+    const u = new URL(req.url);
+    return hubPage(env, p, 'API pricing: Free, Hobby, Builder, Business and Data plans', <PricingPage pay={{ ltc: env.PAY_LTC, doge: env.PAY_DOGE }} plan={u.searchParams.get('plan') ?? undefined} note={interestNote(u)} />, {
+      description: `API plans for the ScryptScan Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin API: free at ${TIERS.free.perMin} requests a minute, paid plans from $${TIERS.hobby.usd![1]} a month with higher limits, commercial use and CSV exports. Paid in LTC or DOGE, no account.`,
+      crumbs: [['Home', '/'], ['Developers', '/developers'], ['Pricing', '/pricing']],
+      noindex: u.search.length > 0,
     });
   }
   if (p === '/pricing/checkout' && req.method === 'POST') {
     const f = await req.formData();
     const coin = String(f.get('coin') ?? '') as PayCoin;
-    const err = (e: string) => hubPage(env, '/pricing', 'API Pro pricing', <PricingPage pay={{ ltc: env.PAY_LTC, doge: env.PAY_DOGE }} error={e} />, { noindex: true }, 400);
+    const err = (e: string) => hubPage(env, '/pricing', 'API pricing', <PricingPage pay={{ ltc: env.PAY_LTC, doge: env.PAY_DOGE }} error={e} plan={String(f.get('plan') ?? '')} />, { noindex: true }, 400);
     if (coin !== 'ltc' && coin !== 'doge') return err('Pick a coin.');
     const who = await clientHash(req, coinEnv(env, 'ltc'));
     if (!(await rateLimit(env.DB_LTC, `inv:${who}`, 10, 3600))) return err('Too many invoices from your connection. Try again in an hour.');
-    const key = String(f.get('key') ?? '').trim() || null;
-    const r = await createInvoice(billing(env, ctx), coin, Number(f.get('months')), key);
+    const r = await createInvoice(billing(env, ctx), {
+      coin,
+      plan: String(f.get('plan') ?? 'hobby'),
+      months: Number(f.get('months')),
+      extendKey: String(f.get('key') ?? '').trim() || null,
+      fromInvoice: String(f.get('from') ?? '').trim() || null,
+      email: String(f.get('email') ?? ''),
+    });
     if (r.error) return err(r.error);
     return new Response(null, { status: 303, headers: { location: `/pay/${r.id}` } });
   }
-  const pay = p.match(/^\/pay\/([0-9a-f]{32})(\/status|\/claim)?$/);
+  const pay = p.match(/^\/pay\/([0-9a-f]{32})(\/status|\/claim|\/hide|\/email|\/receipt\.txt)?$/);
   if (pay) {
     const b = billing(env, ctx);
     let inv = await getInvoice(env.DB_LTC, pay[1]);
@@ -468,34 +484,102 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
       inv = await checkInvoice(b, inv);
       return Response.json({ status: inv.status, seen: !!inv.seen_txid }, { headers: { 'cache-control': 'no-store' } });
     }
+    const keyExpires = inv.status === 'paid' && inv.key_id ? ((await keyById(env.DB_LTC, inv.key_id))?.expires_at ?? null) : null;
+    if (pay[2] === '/receipt.txt') {
+      return new Response(receiptText(inv, { root: root(env), keyExpires, brand: hubName(env) }), {
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'content-disposition': `attachment; filename="scryptscan-receipt-${inv.id.slice(0, 12)}.txt"`, 'cache-control': 'no-store', 'x-robots-tag': 'noindex' },
+      });
+    }
+    if (pay[2] === '/hide' && req.method === 'POST') {
+      await hideKey(env.DB_LTC, inv);
+      return new Response(null, { status: 303, headers: { location: `/pay/${inv.id}` } });
+    }
     let error: string | undefined;
-    if (pay[2] === '/claim' && req.method === 'POST') {
+    let saved = false;
+    if (pay[2] === '/email' && req.method === 'POST') {
+      const f = await req.formData().catch(() => null);
+      const e = await setInvoiceEmail(env.DB_LTC, inv, String(f?.get('email') ?? ''));
+      if (!e) return new Response(null, { status: 303, headers: { location: `/pay/${inv.id}?saved=1` } });
+      error = e;
+    } else if (pay[2] === '/claim' && req.method === 'POST') {
       const f = await req.formData();
       const r = await claimInvoice(b, inv, String(f.get('txid') ?? '').trim().toLowerCase());
       inv = r.inv;
       error = r.error;
       if (!error) return new Response(null, { status: 303, headers: { location: `/pay/${inv.id}` } });
     } else inv = await checkInvoice(b, inv).catch(() => inv!);
-    const res = hubPage(env, `/pay/${inv.id}`, 'Invoice', <InvoicePage inv={inv} error={error} root={root(env)} />, { noindex: true });
+    saved = new URL(req.url).searchParams.has('saved');
+    const exp = inv.status === 'paid' && inv.key_id ? (keyExpires ?? (await keyById(env.DB_LTC, inv.key_id))?.expires_at ?? null) : null;
+    const res = hubPage(env, `/pay/${inv.id}`, 'Invoice', <InvoicePage inv={inv} error={error} root={root(env)} keyExpires={exp} saved={saved} />, { noindex: true });
     res.headers.set('cache-control', 'no-store');
     res.headers.set('referrer-policy', 'no-referrer');
     return res;
   }
   if (p === '/api/key') {
     const key = keyFrom(req);
-    if (!key) return Response.json({ plan: 'free', limits: LIMITS.free }, { headers: { 'access-control-allow-origin': '*' } });
+    const pub = (t: (typeof TIERS)[Tier]) => ({ per_minute: t.perMin, per_day: t.perDay, rows: t.rows, labels: t.labels, mcp_per_minute: t.mcpPerMin, commercial: t.commercial, bulk_csv: t.bulk });
+    if (!key) {
+      const used = await usageToday(env.DB_LTC, `ip:${req.headers.get('cf-connecting-ip') ?? 'local'}`);
+      return Response.json({ plan: 'free', limits: pub(TIERS.free), used_today: used, upgrade: `${root(env)}/pricing` }, { headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
+    }
     const k = key === 'invalid' ? null : await lookupKey(env.DB_LTC, key);
     if (!k) return Response.json({ error: 'unknown key' }, { status: 401, headers: { 'access-control-allow-origin': '*' } });
     const active = k.expires_at > Date.now() / 1000;
-    return Response.json({ plan: active ? 'pro' : 'expired', expires_at: k.expires_at, expires: new Date(k.expires_at * 1000).toISOString(), limits: active ? LIMITS.pro : LIMITS.free }, { headers: { 'access-control-allow-origin': '*' } });
+    return Response.json(
+      { plan: active ? k.plan : 'expired', plan_name: TIERS[k.plan].name, expires_at: k.expires_at, expires: new Date(k.expires_at * 1000).toISOString(), limits: pub(active ? TIERS[k.plan] : TIERS.free), renew: `${root(env)}/pricing` },
+      { headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } },
+    );
   }
   if (p === '/admin/keys' && req.method === 'POST') {
     if (!env.ADMIN_TOKEN || req.headers.get('x-admin-token') !== env.ADMIN_TOKEN) return new Response('forbidden', { status: 403 });
     const u = new URL(req.url);
-    const k = await mintKey(env.DB_LTC, Math.max(1, Math.min(120, Number(u.searchParams.get('months')) || 12)), u.searchParams.get('note'));
+    const plan = u.searchParams.get('plan') ?? 'hobby';
+    if (!isPaidTier(plan)) return Response.json({ error: 'plan must be hobby, builder, business or data' }, { status: 400 });
+    const k = await mintKey(env.DB_LTC, Math.max(1, Math.min(120, Number(u.searchParams.get('months')) || 12)), u.searchParams.get('note'), plan);
     return Response.json(k);
   }
+  if (p === '/admin/promo') return promoAdmin(req, env.DB_LTC, env.ADMIN_TOKEN);
+  if (p === '/advertise' && req.method === 'GET') {
+    return hubPage(env, p, 'Advertise on Litecoin and Dogecoin explorers', <AdvertisePage email={env.ADVERTISE_EMAIL || undefined} note={interestNote(new URL(req.url))} />, {
+      description: 'Sponsor LitecoinScan, DogecoinScan, BellscoinScan, PepecoinScan or DingocoinScan: one clearly labelled sponsor per site, on home and address pages, with no tracking scripts. Placements and rate card.',
+      crumbs: [['Home', '/'], ['Advertise', '/advertise']],
+      noindex: new URL(req.url).search.length > 0,
+    });
+  }
+  if (p === '/widgets' && req.method === 'GET') {
+    const q = new URL(req.url).searchParams.get('chain') as SiteId | null;
+    const chainId = q && (WIDGET_CHAINS as string[]).includes(q) ? q : 'ltc';
+    return hubPage(env, p, 'Free crypto price, whale alert and rich list widgets', <WidgetsPage chain={chainId} />, {
+      description: 'Free embeddable widgets for Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin: live price ticker, whale alerts and rich list. Copy one iframe, light and dark themes, no cookies.',
+      crumbs: [['Home', '/'], ['Developers', '/developers'], ['Widgets', '/widgets']],
+      noindex: chainId !== 'ltc',
+    });
+  }
+  if (p === '/interest' && req.method === 'POST') return interest(req, env);
   return null;
+}
+
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i;
+const INTEREST_BACK: Record<string, string> = { alerts: '/pricing', advertise: '/advertise' };
+
+/** Interest capture for paid alerts and sponsor quotes, into the signups table (site = topic). */
+async function interest(req: Request, env: RootEnv): Promise<Response> {
+  const f = await req.formData().catch(() => null);
+  const topic = String(f?.get('topic') ?? '');
+  const base = INTEREST_BACK[topic];
+  if (!base) return new Response('bad request', { status: 400 });
+  const hash = topic === 'alerts' ? '#alerts' : '';
+  const back = (v: 'ok' | 'bad' | 'retry') => new Response(null, { status: 303, headers: { location: `${base}?interest=${v}${hash}` } });
+  if (String(f?.get('website') ?? '')) return back('ok');
+  const email = String(f?.get('email') ?? '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return back('bad');
+  const who = await clientHash(req, coinEnv(env, 'ltc'));
+  if (!(await rateLimit(env.DB_LTC, `interest:${who}`, 10, 3600))) return back('retry');
+  const ok = await env.DB_LTC.prepare('INSERT INTO signups (email, site, created_at) VALUES (?, ?, ?) ON CONFLICT (email, site) DO NOTHING')
+    .bind(email, topic, Math.floor(Date.now() / 1000))
+    .run()
+    .then(() => true, (e) => (console.error('interest', String(e)), false));
+  return back(ok ? 'ok' : 'retry');
 }
 
 function redirectTo(base: string, req: Request): Response {
@@ -537,7 +621,7 @@ async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: Execution
   if (p === '/api/key') return (await siteFetch(req, env, ctx, p))!;
   if (p === '/api/v1/status') return statusApi(env, ctx);
   if (TRUST_PATHS.includes(p) || p === '/press') return permanent(originFrom('hub', url.hostname, url.port) + (p === '/press' ? '/brand' : p), req);
-  if (p === '/developers' || p === '/pricing' || p.startsWith('/pricing/') || p.startsWith('/pay/')) {
+  if (p === '/developers' || p === '/pricing' || p.startsWith('/pricing/') || p.startsWith('/pay/') || p === '/advertise' || p === '/widgets') {
     return permanent(originFrom('hub', url.hostname, url.port) + p + url.search, req);
   }
   if (site.id === 'ltc' || site.id === 'doge') return coinFetch(site.id, req, env, ctx);
@@ -545,7 +629,7 @@ async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: Execution
   // scraper cannot exhaust the upstream explorers for every visitor.
   let extra: Record<string, string> = {};
   if (p.startsWith('/api/v1/') && req.method !== 'OPTIONS') {
-    const g = await gate(req, env.DB_LTC, { free: env.RL_FREE, pro: env.RL_PRO }, root(env));
+    const g = await gate(req, env.DB_LTC, rateLimits(env), root(env), ctx, env.ADMIN_TOKEN);
     if (g.res) return g.res;
     extra = g.headers;
   }
@@ -611,6 +695,7 @@ export default {
     const quiet = () => {}; // cronJob already logged the failure as structured JSON
     if (event.cron === ALTS_CRON) return ctx.waitUntil(cronJob(db, 'alts-crawl', () => altsScheduled(env.DB_ALTS, event.cron)).catch(quiet));
     if (event.cron === HOURLY_CRON) ctx.waitUntil(cronJob(db, 'alts-hourly', () => altsScheduled(env.DB_ALTS, event.cron)).catch(quiet));
+    if (event.cron === HOURLY_CRON) ctx.waitUntil(pruneUsage(env.DB_LTC).catch((e) => logEvent('usage_prune_failed', { error: String(e) }, 'error')));
     if (event.cron === '*/5 * * * *') {
       ctx.waitUntil(cronJob(db, 'invoices', () => sweepInvoices(billing(env, ctx))).catch(quiet));
       ctx.waitUntil(cronJob(db, 'probes', () => runProbes(db)).catch(quiet));

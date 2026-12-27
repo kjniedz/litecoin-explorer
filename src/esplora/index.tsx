@@ -13,6 +13,9 @@ import { auxPrice } from '../lib/aux';
 import { unitsStr, unitsToCoins } from '../lib/units';
 import { NotFoundCard, RetryCard } from '../views/ui';
 import { logEvent, requestId } from '../lib/health';
+import { promoFor } from '../lib/promo';
+import { PromoRow, ShareRank, SponsorSlot, BuySwap } from '../views/revenue';
+import { cardResponse, edgeCached, embedHtml, embedLimit, embedResponse, fmtCoins, fmtUsd, ago, ListBody, parseCardPath, PriceBody, shortAddr as cut, type RankData } from '../embeds';
 import {
   CollectionPage,
   CollectionsPage,
@@ -179,6 +182,44 @@ async function findHash(src: Source, id: string): Promise<'tx' | 'block' | null>
   return tx ? 'tx' : block ? 'block' : null;
 }
 
+// ---------- widgets and share cards (src/embeds.tsx) ----------
+
+/** Rank card data for an address on this chain's published rich list (not backfill ranks). */
+async function altRank(c: ChainConf, site: Site, src: Source, deps: SiteDeps, ctx: ExecutionContext, address: string): Promise<RankData | null> {
+  const chain = c.id as AltChain;
+  const r = await safe((db) => alts.addressRank(db, chain, address), deps, null, 2000);
+  if (!r || r.source !== 'rich_list' || !n(r.rank)) return null;
+  const px = await Promise.all([src.stats().then((s) => s.priceUsd).catch(() => null), auxPrice(deps.db, ctx, chain).catch(() => null)]).then(([a, b]) => a ?? b ?? null);
+  const coins = (n(r.balance) ?? 0) / UNIT;
+  return { site: site.id, address, rank: Number(r.rank), balanceCoins: coins, usd: px ? coins * px : null, holders: null, label: null };
+}
+
+async function altEmbed(c: ChainConf, site: Site, deps: SiteDeps, ctx: ExecutionContext, req: Request, kind: string, q: URLSearchParams): Promise<Response> {
+  const chain = c.id as AltChain;
+  const theme = q.get('theme');
+  const lim = embedLimit(q.get('limit'));
+  const o = origin(site.id);
+  return edgeCached(req, ctx, 60, async () => {
+    const src = sourceFor(c, ctx);
+    if (kind === 'price') {
+      const [st, px] = await Promise.all([src.stats().catch(() => null), auxPrice(deps.db, ctx, chain).catch(() => null)]);
+      const price = st?.priceUsd ?? px ?? null;
+      return embedResponse(embedHtml(site.id, 'price', <PriceBody site={site.id} d={{ price, change24h: null, height: st?.height ?? null, marketCap: null }} />, theme));
+    }
+    if (kind === 'whales') {
+      const rows = (await bigOf(deps, chain, '24h')).slice(0, lim);
+      const list = rows.map((t) => ({ lead: ago(t.time), name: t.top ? cut(t.top, 8) : cut(t.txid, 8), href: `${o}/tx/${t.txid}`, amount: fmtCoins(t.value / UNIT, c.ticker), sub: `Block ${t.height.toLocaleString('en-US')}` }));
+      return embedResponse(embedHtml(site.id, 'whales', <ListBody rows={list} empty="No large transactions in the last 24 hours." />, theme, 'largest, 24h'));
+    }
+    if (kind === 'richlist') {
+      const r = await richPage(deps, chain, 1);
+      const list = r.rows.slice(0, lim).map((x) => ({ lead: `#${x.rank}`, name: cut(x.address, 8), href: `${o}/address/${x.address}`, amount: fmtCoins(Number(unitsToCoins(x.balanceStr)), c.ticker) }));
+      return embedResponse(embedHtml(site.id, 'richlist', <ListBody rows={list} empty="The rich list is not available yet." />, theme, 'by balance'));
+    }
+    return embedResponse(embedHtml(site.id, 'price', <p class="e">Unknown widget. See the widgets page on ScryptScan.</p>, theme), 404);
+  });
+}
+
 async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionContext, deps: SiteDeps): Promise<Response | null> {
   const url = new URL(req.url);
   const p = url.pathname.replace(/\/+$/, '') || '/';
@@ -192,9 +233,15 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
   const chain = c.id as AltChain;
 
   try {
+    if (p.startsWith('/embed/')) return await altEmbed(c, site, deps, ctx, req, p.slice(7), q);
+    const card = parseCardPath(p);
+    if (card) {
+      if (!looksLikeAddress(card.address, c)) return new Response('not found', { status: 404 });
+      return await edgeCached(req, ctx, 3600, async () => cardResponse(site.id, card.fmt, await altRank(c, site, src, deps, ctx, card.address)));
+    }
     if (p === '/') {
       return await edge(req, ctx, 30, async () => {
-      const [stats, blocks, insc, big, top, cols, days, rich, richMeta] = await Promise.all([
+      const [stats, blocks, insc, big, top, cols, days, rich, richMeta, promo] = await Promise.all([
         // Price falls back to the merge-mining feed, the same number the hub and /merge-mining show.
         Promise.all([src.stats(), auxPrice(deps.db, ctx, chain)]).then(([st, px]) => ({ ...st, priceUsd: st.priceUsd ?? px })),
         src.blocks(undefined, 10),
@@ -205,8 +252,9 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
         daysOf(deps, chain, 9),
         richPage(deps, chain, 1).then((r) => r.rows.slice(0, 10), () => [] as RichRowV[]),
         richMetaOf(deps, chain),
+        promoFor(deps.db, site.id),
       ]);
-      return page(site, c, deps, '/', c.title, <HomePage c={c} stats={stats} blocks={blocks} insc={insc} big={big} miners={top} cols={cols} days={days} rich={rich} supply={richMeta?.supply ?? null} />, {
+      return page(site, c, deps, '/', c.title, <HomePage c={c} stats={stats} blocks={blocks} insc={insc} big={big} miners={top} cols={cols} days={days} rich={rich} supply={richMeta?.supply ?? null} promo={<PromoRow site={site.id} sponsor={promo.sponsor} links={promo.affiliates} />} />, {
         hideSearch: true,
         title: c.title,
         description: c.description,
@@ -383,12 +431,13 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
         });
       }
       const cursor = q.get('after');
-      const [info, list, tip, insc, rank] = await Promise.all([
+      const [info, list, tip, insc, rank, promo] = await Promise.all([
         src.address(a),
         src.addressTxs(a, cursor),
         src.tip(),
         c.insc && !cursor ? inscriptionsOf(c.insc, a, 1, 12, ctx).catch(() => null) : Promise.resolve(null),
         safe((db) => alts.addressRank(db, chain, a), deps, null, 2000),
+        promoFor(deps.db, site.id),
       ]);
       // Dingocoin and Dogecoin share the D prefix: point an unused D address at DogecoinScan.
       const other =
@@ -397,10 +446,19 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
             No {c.name} activity for this address. If it is a Dogecoin address, <a href={`/doge/address/${a}`}>view it on DogecoinScan</a>.
           </p>
         ) : undefined;
-      return page(site, c, deps, `/address/${a}`, `${c.name} address ${a}`, <AddressPage c={c} info={info} kind={kind} txs={list.txs} next={list.next} cursor={cursor} total={list.total} tip={tip} insc={insc} other={other} rank={rank && n(rank.rank) ? { rank: Number(rank.rank), balance: n(rank.balance) ?? 0 } : null} />, {
+      const ranked = rank && n(rank.rank) && rank.source === 'rich_list' ? Number(rank.rank) : null;
+      const promoEl = (
+        <div class="rv-row rv-addr">
+          {ranked && !cursor ? <ShareRank site={site.id} address={a} rank={ranked} /> : null}
+          <SponsorSlot site={site.id} sponsor={promo.sponsor} />
+          <BuySwap site={site.id} links={promo.affiliates} />
+        </div>
+      );
+      return page(site, c, deps, `/address/${a}`, `${c.name} address ${a}`, <AddressPage c={c} info={info} kind={kind} txs={list.txs} next={list.next} cursor={cursor} total={list.total} tip={tip} insc={insc} other={<>{other}{promoEl}</>} rank={rank && n(rank.rank) ? { rank: Number(rank.rank), balance: n(rank.balance) ?? 0 } : null} />, {
         description: `${c.name} address ${a}: balance, total received and sent, and transaction history${c.insc ? ', plus inscriptions held' : ''}.`,
         crumbs: [['Home', '/'], ['Address', `/address/${a}`]],
         noindex: !!cursor || info.txCount === 0,
+        image: ranked && !cursor ? `/card/${a}.png?v=${ranked}` : undefined,
       });
     }
 

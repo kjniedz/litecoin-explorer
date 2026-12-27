@@ -41,7 +41,7 @@ export function csp(opts: { nonce: string; host: string; embed: boolean }): stri
     ['font-src', "'self' data:"],
     ['media-src', `'self' ${INSC_HOSTS.join(' ')}`],
     // Untrusted inscription markup only ever renders in a sandboxed frame from Nintondo's content host.
-    ['frame-src', `${TURNSTILE} ${INSC_HOSTS.join(' ')}`],
+    ['frame-src', `${TURNSTILE} ${INSC_HOSTS.join(' ')} ${familyOrigins(opts.host).join(' ')}`], // family origins: the /widgets live previews
     ['connect-src', "'self' https://cloudflareinsights.com"],
     ['manifest-src', "'self'"],
     ['worker-src', "'self'"],
