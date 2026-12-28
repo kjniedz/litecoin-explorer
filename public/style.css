@@ -1094,3 +1094,21 @@ span.key.flow-gap { background: var(--chip); border: 1px dashed var(--muted); }
 .card-r > a, .rail-r a { display: inline-block; padding: 4px 0; margin: -4px 0; }
 .mm-coins input[type='checkbox'] { width: 18px; height: 18px; margin: 0; }
 .mm-coins label { min-height: 28px; }
+/* Directory pages: pool watch, chain ID registry, coin calendar. */
+.ok { color: var(--pos); font-weight: 600; }
+.warn { color: var(--neg); font-weight: 600; }
+.pool-matrix th, .pool-matrix td { white-space: nowrap; }
+.pool-matrix tr.pool-n td { border-top: 1px solid var(--line); }
+.pool-notes { margin: 0; padding-left: 1.1rem; line-height: 1.6; }
+.pool-notes li + li { margin-top: 6px; }
+.cid-tbl td { vertical-align: top; }
+@media (max-width: 560px) {
+  .pool-matrix th, .pool-matrix td { padding-left: 6px; padding-right: 6px; font-size: var(--fs-sm); }
+}
+@media (max-width: 560px) {
+  .cid-tbl thead { display: none; }
+  .cid-tbl tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+  .cid-tbl td { display: block; padding: 0; border: 0; text-align: left; }
+  .cid-tbl td:first-child, .cid-tbl td:nth-child(4) { grid-column: 1 / -1; }
+}
+.lv-kv dd, .lv-kv dd a, p.mono.break { overflow-wrap: anywhere; word-break: break-all; min-width: 0; }

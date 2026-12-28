@@ -35,7 +35,7 @@ export interface PageMeta {
   hideSearch?: boolean; // the page has its own hero search (family site home pages)
 }
 
-const ASSET_V = '28';
+const ASSET_V = '29';
 const BRAND = 'ScryptScan';
 
 /**
@@ -174,9 +174,9 @@ function Footer(props: { meta: PageMeta }) {
       : site.id === 'doge'
         ? [['/rich-list', 'Rich list'], ['/whales', 'Whale alerts'], ['/flows', 'Exchange flows'], ['/blocks', 'Blocks'], ['/mempool', 'Mempool'], ['/fees', 'Fees'], ['/halving', 'Does Dogecoin halve?'], ['/supply', 'Supply'], ['/mining', 'Mining'], ['/graphs', 'Charts'], ['/convert', 'DOGE to USD'], ['/labels', 'Address labels']]
         : site.id === 'hub'
-          ? [['/merge-mining', 'Merge mining'], ['/calculator', 'Mining calculator'], ['/tracker', 'Payout tracker'], ['/learn/scrypt-coins', 'Scrypt coins'], ['/wallet/', `${BRAND} Wallet`]]
+          ? [['/merge-mining', 'Merge mining'], ['/calculator', 'Mining calculator'], ['/tracker', 'Payout tracker'], ['/pools', 'Pool watch'], ['/calendar', 'Coin calendar'], ['/auxpow-chain-ids', 'AuxPoW chain IDs'], ['/learn/scrypt-coins', 'Scrypt coins'], ['/wallet/', `${BRAND} Wallet`]]
           : site.id === 'litvm'
-            ? [['/', 'Testnet dashboard']]
+            ? [['/', 'Dashboard'], ['/blocks', 'Latest blocks']]
             : (meta.nav ?? []).filter(([href]) => href !== '/about' && href !== '/');
   const cols: [string, [string, string][]][] = [
     [site.id === 'hub' ? 'Explore' : site.chain, ownPages.map(([href, label]) => [href.startsWith('/wallet/') ? href : own(href), label] as [string, string])],
@@ -398,11 +398,14 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
                 </div>
               </details>
               <details class="more">
-                <summary class={meta.path === '/merge-mining' || meta.path === '/calculator' || meta.path === '/tracker' ? 'on' : ''}>Mining</summary>
+                <summary class={['/merge-mining', '/calculator', '/tracker', '/pools', '/auxpow-chain-ids', '/calendar'].includes(meta.path) ? 'on' : ''}>Mining</summary>
                 <div class="more-menu">
                   <a href="/merge-mining" data-root>Merge mining</a>
                   <a href="/calculator" data-root>Calculator</a>
                   <a href="/tracker" data-root>Payout tracker</a>
+                  <a href="/pools" data-root>Pool watch</a>
+                  <a href="/calendar" data-root>Coin calendar</a>
+                  <a href="/auxpow-chain-ids" data-root>Chain IDs</a>
                 </div>
               </details>
               <a href="/learn" class={meta.path.startsWith('/learn') ? 'on' : ''}>

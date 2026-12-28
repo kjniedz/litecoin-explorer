@@ -27,6 +27,7 @@ import { chainSiteFetch } from './views/soon';
 import './views/litvm';
 import { esploraSearchHits } from './esplora';
 import { miningRoute, MINING_PATHS } from './views/mining-hub';
+import { directoryRoute, DIRECTORY_PATHS } from './views/directory';
 import { altsAdmin, altsScheduled, ALTS_CRON, HOURLY_CRON } from './alts';
 import { altSummary } from './lib/hubtiles';
 import { auxPrice } from './lib/aux';
@@ -331,6 +332,7 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   const trust = await trustFetch(req, env, ctx, p);
   if (trust) return trust;
   if (MINING_PATHS.includes(p)) return miningRoute(p, url, { db: env.DB_LTC, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
+  if (DIRECTORY_PATHS.includes(p)) return directoryRoute(p, { ltc: env.DB_LTC, doge: env.DB_DOGE, alts: env.DB_ALTS, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
   const site = await siteFetch(req, env, ctx, p);
   if (site) return site;
   if (p === '/learn' || p.startsWith('/learn/')) {
@@ -671,7 +673,7 @@ async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: Execution
     if (g.res) return g.res;
     extra = g.headers;
   }
-  let res = await chainSiteFetch(site, req, ctx, { db: env.DB_LTC, alts: env.DB_ALTS, coins: coinLinks(env, site.id), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, hubUrl: root(env) });
+  let res = await chainSiteFetch(site, req, ctx, { db: env.DB_LTC, alts: env.DB_ALTS, coins: coinLinks(env, site.id), donate: { ltc: env.DONATE_LTC, doge: env.DONATE_DOGE }, hubUrl: root(env), litvm: { explorer: env.LITVM_MAINNET_EXPLORER, chainId: env.LITVM_MAINNET_CHAIN_ID } });
   if (Object.keys(extra).length) {
     res = new Response(res.body, res);
     for (const [k, v] of Object.entries(extra)) res.headers.set(k, v);
@@ -742,7 +744,7 @@ function finalUrl(id: SiteId, url: URL): string {
 function edgeTtl(id: SiteId, p: string): number {
   if (p.startsWith('/learn')) return 3600;
   if (p === '/about' || p === '/api' || p === '/developers' || p === '/graphs') return 3600;
-  if (id === 'hub') return p === '/' ? 30 : MINING_PATHS.includes(p) ? 60 : 0;
+  if (id === 'hub') return p === '/' ? 30 : MINING_PATHS.includes(p) ? 60 : DIRECTORY_PATHS.includes(p) ? 300 : 0;
   if (id !== 'ltc' && id !== 'doge') return 0; // Bells, PEP and Dingo cache inside src/esplora
   if (p === '/') return 30;
   if (p === '/mempool' || p === '/blocks' || p === '/mweb/blocks') return 15;

@@ -5,8 +5,8 @@ import { origin, type Site } from '../lib/sites';
 import { Card, HeroBand, SignupForm, StatTile } from './ui';
 import { tfetch } from '../lib/health';
 import { organizationLd, websiteLd } from '../lib/seo';
-
-const TESTNET = 'https://explorer.testnet.liteforge.zeeve.net';
+import { litvmNet, type LitvmNet } from '../lib/litvm';
+import { litvmExplorer } from './litvm-explorer';
 
 interface TestnetStats {
   total_blocks?: string;
@@ -49,8 +49,9 @@ const COVER: [string, string][] = [
   ['Free API and MCP', 'The same free JSON API and MCP server for AI agents that the other explorers already run.'],
 ];
 
-function LitvmHome(props: { site: Site; stats: TestnetStats | null; blocks: TestnetBlock[]; done?: string; error?: string }) {
-  const { site, stats, blocks } = props;
+function LitvmHome(props: { site: Site; net: LitvmNet; stats: TestnetStats | null; blocks: TestnetBlock[]; done?: string; error?: string }) {
+  const { site, stats, blocks, net } = props;
+  const TESTNET = net.explorer;
   const bt = stats?.average_block_time ? stats.average_block_time / 1000 : null;
   return (
     <>
@@ -65,8 +66,8 @@ function LitvmHome(props: { site: Site; stats: TestnetStats | null; blocks: Test
 
       <div class="sec-row">
         <h2 class="sec-h">Testnet right now</h2>
-        <a class="small" href={TESTNET} rel="nofollow noopener">
-          Testnet explorer →
+        <a class="small" href="/blocks">
+          All testnet blocks →
         </a>
       </div>
       {stats ? (
@@ -96,9 +97,7 @@ function LitvmHome(props: { site: Site; stats: TestnetStats | null; blocks: Test
                 {blocks.slice(0, 6).map((b) => (
                   <tr>
                     <td>
-                      <a href={`${TESTNET}/block/${b.height}`} rel="nofollow noopener">
-                        {n(b.height)}
-                      </a>
+                      <a href={`/block/${b.height}`}>{n(b.height)}</a>
                     </td>
                     <td class="r">{n(b.transactions_count ?? b.transaction_count)}</td>
                     <td class="r small nowrap" title={String(b.timestamp ?? '')}>
@@ -130,12 +129,15 @@ function LitvmHome(props: { site: Site; stats: TestnetStats | null; blocks: Test
 
 registerChain('litvm', async (site, req, ctx, deps) => {
   const url = new URL(req.url);
-  if (url.pathname !== '/' || (req.method !== 'GET' && req.method !== 'HEAD')) return null;
+  const net = litvmNet(deps.litvm);
+  if (url.pathname !== '/') return litvmExplorer(site, req, ctx, deps, net);
+  if (req.method !== 'GET' && req.method !== 'HEAD') return null;
+  const TESTNET = net.explorer;
   const [stats, blocks] = await Promise.all([
     cachedJson<TestnetStats>(`${TESTNET}/api/v2/stats`, 120, ctx),
     cachedJson<TestnetBlock[]>(`${TESTNET}/api/v2/main-page/blocks`, 30, ctx),
   ]);
-  return renderSite(site, deps, '/', 'LitVM explorer for the Litecoin ZK layer 2', <LitvmHome site={site} stats={stats} blocks={Array.isArray(blocks) ? blocks : []} {...notifyNote(url)} />, {
+  return renderSite(site, deps, '/', 'LitVM explorer for the Litecoin ZK layer 2', <LitvmHome site={site} net={net} stats={stats} blocks={Array.isArray(blocks) ? blocks : []} {...notifyNote(url)} />, {
     noindex: url.searchParams.has('notify'),
     description: 'LitVMScan is the explorer for LitVM, the zero-knowledge layer 2 for Litecoin. Mainnet is coming soon: live testnet numbers now, and a launch alert by email.',
     // No SearchAction: LitVMScan has no search until mainnet.

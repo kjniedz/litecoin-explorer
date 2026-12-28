@@ -45,19 +45,22 @@
  *   GET  /admin/alts/status
  *   GET  /admin/alts/read/{richList|richMeta|bigTxs|miners|statsDaily|collections|addressRank|backfillProgress}
  *        ?chain=...&page=&window=&days=&sort=&address=   (the read API above, as JSON, for checking)
- *   POST /admin/alts/run/{hourly|crawl|forward|backfill|richlist|collections|stats|prune|unlock}
+ *   POST /admin/alts/run/{hourly|crawl|forward|backfill|richlist|collections|stats|prune|pools|unlock}
  *        ?chain=bells|pep|dingo  &budget=<requests>  &seconds=<wall clock>  &force=1 (richlist pep)
  *        &kind=forward|backfill (unlock)
  */
 import { ALT_CHAINS, isAltChain, RATES, type AltChain } from './chains';
 import { Hosts, Run } from './http';
 import * as read from './data';
+import { chainIdsSeen, poolShares, prunePools, refreshChainIds, watchPools } from './pools';
 import { BACKFILL_CHAINS, crawlBackfill, crawlForward, prune, rebuildBackfillRichList, refreshCollections, refreshDingoRichList, refreshDingoStats, type CrawlResult } from './jobs';
 
 export { richList, richMeta, bigTxs, miners, statsDaily, collections, addressRank, backfillProgress } from './data';
 export type { RichRow, RichPage, RichMeta, BigTx, TxWindow, MinerRow, MinerStats, StatsDay, Collection, CollectionSort, AddressRank, BackfillProgress } from './data';
 export type { DistTier } from './jobs';
 export { ALT_CHAINS, isAltChain, type AltChain };
+export { poolShares, chainIdsSeen, WATCH_IDS, DIRECT, UNKNOWN_POOL } from './pools';
+export type { ChainPools, PoolShare, ChainIdSeen, WatchId } from './pools';
 
 /** The 5-minute crawl cron. Keep in step with triggers.crons in wrangler.jsonc. */
 export const ALTS_CRON = '2-59/5 * * * *';
@@ -93,15 +96,17 @@ export async function runHourly(db: D1Database, opts: { seconds?: number; prune?
   const hosts = new Hosts(RATES);
   const deadline = Date.now() + (opts.seconds ?? 90) * 1000;
   const run = () => new Run(40, deadline, hosts);
-  const [richDingo, collBells, collPep, stats, richPep] = await Promise.all([
+  const [richDingo, collBells, collPep, stats, richPep, pools, chainIds] = await Promise.all([
     settle('dingo richlist', refreshDingoRichList(db, run())),
     settle('bells collections', refreshCollections(db, 'bells', run())),
     settle('pep collections', refreshCollections(db, 'pep', run())),
     settle('dingo stats', refreshDingoStats(db, run())),
     settle('pep richlist', rebuildBackfillRichList(db, 'pep')),
+    settle('pool watch', watchPools(db, () => new Run(24, deadline, hosts))),
+    settle('chain ids', refreshChainIds(db, () => new Run(4, deadline, hosts))),
   ]);
   const doPrune = opts.prune ?? new Date().getUTCHours() === 3;
-  return { richDingo, collBells, collPep, stats, richPep, prune: doPrune ? await settle('prune', prune(db)) : null };
+  return { richDingo, collBells, collPep, stats, richPep, pools, chainIds, prune: doPrune ? await settle('prune', Promise.all([prune(db), prunePools(db)])) : null };
 }
 
 /** Entry point for worker.tsx scheduled(). */
@@ -150,7 +155,7 @@ export async function altsAdmin(req: Request, db: D1Database, adminToken: string
         ),
       ).then((x) => Object.fromEntries(x)),
     ]);
-    return json({ cursors, counts });
+    return json({ cursors, counts, pools: await poolShares(db, 7), chainIds: await chainIdsSeen(db) });
   }
 
   const rd = url.pathname.match(/^\/admin\/alts\/read\/([a-zA-Z]+)$/);
@@ -198,6 +203,8 @@ export async function altsAdmin(req: Request, db: D1Database, adminToken: string
       return json(await settle('dingo stats', refreshDingoStats(db, run(10))));
     case 'prune':
       return json(await prune(db));
+    case 'pools':
+      return json({ watch: await watchPools(db, () => run(24)), chainIds: await refreshChainIds(db, () => run(4)) });
     case 'unlock': {
       const kind = q.get('kind');
       if (!chain || (kind !== 'forward' && kind !== 'backfill')) return json({ error: 'chain and kind (forward|backfill) required' }, 400);

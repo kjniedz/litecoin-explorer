@@ -6,6 +6,7 @@ import { edgeSwr, indexablePaths, registerPaths, robotsTxt, SITEMAP_GROUPS, ADDR
 import { origin, type SiteId } from './lib/sites';
 import { GRAPHS } from './views/network';
 import { MINING_PATHS } from './views/mining-hub';
+import { DIRECTORY_PATHS } from './views/directory';
 import { space } from './lib/space';
 import { collections } from './alts/data';
 
@@ -20,6 +21,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 registerPaths('hub', 'pages', () => [
   { path: '/', lastmod: today(), changefreq: 'hourly', priority: 1 },
   ...MINING_PATHS.map((p) => ({ path: p, lastmod: today(), changefreq: 'daily' as const })),
+  ...DIRECTORY_PATHS.map((p) => ({ path: p, lastmod: today(), changefreq: 'daily' as const })),
   { path: '/developers', changefreq: 'monthly' },
   { path: '/pricing', changefreq: 'monthly' },
   { path: '/mcp', changefreq: 'monthly' },

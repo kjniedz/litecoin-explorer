@@ -151,4 +151,12 @@ export const RATES: Record<string, [number, number]> = {
   'explorer.dingocoin.com': [2, 2],
   'pepe-mainnet-search.nintondo.io': [2, 2],
   'bells-mainnet-search.nintondo.io': [2, 2],
+  // Pool watch and chain ID reads (src/alts/pools.ts), hourly and light.
+  'pepeblocks.com': [0.5, 1],
+  'luckyscan.org': [1, 1],
+  'crc-api.s3na.xyz': [1, 1],
+  'explorer.trumpow.meme': [1, 1],
+  'explorer.junk-coin.com': [1, 1],
+  'explorer.shibapow.com': [1, 1],
+  'doge-mainnet-api.nintondo.io': [2, 2],
 };

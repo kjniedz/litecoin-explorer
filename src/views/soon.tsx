@@ -14,6 +14,7 @@ export interface SiteDeps {
   coins: { id: string; name: string; url: string; on: boolean }[];
   donate: { ltc?: string; doge?: string };
   hubUrl: string;
+  litvm?: { explorer?: string; chainId?: string }; // LITVM_MAINNET_* variables, see src/lib/litvm.ts
 }
 
 export function renderSite(site: Site, deps: SiteDeps, path: string, title: string, body: Child, opts: Partial<PageMeta> = {}, status = 200): Response {
@@ -28,8 +29,6 @@ export function renderSite(site: Site, deps: SiteDeps, path: string, title: stri
     siteId: site.id,
     coins: deps.coins,
     donate: deps.donate,
-    // LitVM has no explorer yet, so a header search would only bounce to the hub, which cannot read EVM data.
-    hideSearch: site.id === 'litvm',
     ...opts,
   };
   const html = '<!doctype html>' + String(<Layout meta={meta}>{body}</Layout>);

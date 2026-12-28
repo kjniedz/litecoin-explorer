@@ -221,7 +221,9 @@ export function MergeMiningPage(props: { dash: AuxDash }) {
               ))}
             </tbody>
           </table>
-          <p class="muted small">Pool terms change. Check your pool's merged mining settings before relying on these notes.</p>
+          <p class="muted small">
+            Pool terms change. Check your pool's merged mining settings before relying on these notes, and see the <a href="/pools">pool watch</a> for who actually mined each chain this week.
+          </p>
         </Card>
       </div>
       <Card title="Questions">

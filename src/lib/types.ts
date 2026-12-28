@@ -33,7 +33,10 @@ export interface Env {
   ALERT_MIN_USD?: string; // whale alert bots: smallest move posted, in USD (default 1000000)
   TELEGRAM_BOT_TOKEN?: string; // whale alert bot secrets (docs/bots.md); unset = that bot is off
   TELEGRAM_CHAT_ID?: string;
-  LEADS_TELEGRAM_CHAT_ID?: string; // private chat for new advertise quote requests (uses TELEGRAM_BOT_TOKEN); unset = no ping
+  LEADS_TELEGRAM_CHAT_ID?: string;
+  /** LitVM mainnet Blockscout origin and chain ID; when set, litvmscan.com switches from testnet (src/lib/litvm.ts). */
+  LITVM_MAINNET_EXPLORER?: string;
+  LITVM_MAINNET_CHAIN_ID?: string; // private chat for new advertise quote requests (uses TELEGRAM_BOT_TOKEN); unset = no ping
   X_API_KEY?: string;
   X_API_SECRET?: string;
   X_ACCESS_TOKEN?: string;

@@ -71,6 +71,15 @@ export class Run {
 
   /** GET a URL (text), with up to 3 attempts. Throws OutOfBudget, RateLimited, UpstreamNotFound or UpstreamError. */
   async get(url: string, timeout = 15_000): Promise<string> {
+    return (await this.ok(url, timeout)).text();
+  }
+
+  /** GET a URL as bytes, same rules as get(). */
+  async bytes(url: string, timeout = 15_000): Promise<Uint8Array> {
+    return new Uint8Array(await (await this.ok(url, timeout)).arrayBuffer());
+  }
+
+  private async ok(url: string, timeout: number): Promise<Response> {
     const host = new URL(url).host;
     let lastErr = '';
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -83,7 +92,7 @@ export class Run {
           return null;
         });
       if (res) {
-        if (res.ok) return res.text();
+        if (res.ok) return res;
         await res.body?.cancel().catch(() => {});
         if (res.status === 404 || res.status === 400) throw new UpstreamNotFound(`${res.status} ${url}`);
         lastErr = `HTTP ${res.status}`;
