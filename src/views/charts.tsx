@@ -21,12 +21,21 @@ function tlabel(ts: number, span: number, full = false) {
 }
 
 function niceTicks(lo: number, hi: number, n = 4): number[] {
-  if (hi <= lo) hi = lo + 1;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [];
+  // A flat series of huge values (lo + 1 == lo in floating point) needs a span it can step through.
+  if (hi <= lo) hi = lo + Math.max(1, Math.abs(lo) * 0.01);
   const raw = (hi - lo) / n;
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  if (!(step > 0) || !Number.isFinite(step)) return [];
+  const start = Math.ceil(lo / step) * step;
   const out: number[] = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toPrecision(12));
+  // Multiply rather than accumulate, and cap the count, so float rounding can never loop forever.
+  for (let i = 0; i < 50; i++) {
+    const v = start + i * step;
+    if (v > hi + step * 1e-9) break;
+    out.push(+v.toPrecision(12));
+  }
   return out;
 }
 
@@ -65,8 +74,10 @@ export function TimeChart(props: { s: Series; lines: Line[]; fmt: (v: number) =>
     hi += pad;
   }
   const ticks = niceTicks(lo, hi);
-  lo = Math.min(lo, ticks[0]);
-  hi = Math.max(hi, ticks[ticks.length - 1]);
+  if (ticks.length) {
+    lo = Math.min(lo, ticks[0]);
+    hi = Math.max(hi, ticks[ticks.length - 1]);
+  }
   const sy = (v: number) => H - ((Math.min(v, hi) - lo) / (hi - lo || 1)) * H;
 
   const path = (vals: (number | null)[]) => {
