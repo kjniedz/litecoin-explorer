@@ -689,13 +689,14 @@ export function AddressHeader(props: {
               </a>
             ) : null}
           </div>
-          <h1 class="ah-addr mono">
-            <span class="break">{a}</span>
+          {/* The heading holds the address once; the copy and QR tools (which repeat it) sit beside it. */}
+          <div class="ah-addr mono">
+            <h1 class="break">{a}</h1>
             <span class="ah-tools">
               <Copy text={a} label="Copy address" />
               <QrPopover text={a} uri={props.uriScheme ? `${props.uriScheme}:${a}` : a} label="Show address QR code" />
             </span>
-          </h1>
+          </div>
           {props.chips ? <div class="chips">{props.chips}</div> : null}
         </div>
         <div class="ah-bal">

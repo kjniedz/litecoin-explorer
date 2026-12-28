@@ -627,6 +627,7 @@ a.st:hover { text-decoration: none; border-color: var(--accent-2); }
 :root[data-theme='dark'] .rank-badge { color: #0b1220; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .rank-badge { color: #0b1220; } }
 .ah-addr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 1.15rem; font-weight: 600; margin: 0; line-height: 1.35; }
+.ah-addr h1 { font: inherit; margin: 0; letter-spacing: inherit; }
 .ah-tools { display: inline-flex; gap: 4px; align-items: center; }
 .ah-bal { text-align: right; min-width: 200px; }
 .ah-bal-v { font-size: var(--fs-xl); font-weight: 720; letter-spacing: -.015em; line-height: 1.2; }

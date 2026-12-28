@@ -360,7 +360,8 @@ async function soloRoute(url: URL, d: SoloDeps): Promise<Response> {
         chain === 'ltc'
           ? 'Every Litecoin block found by a solo miner or no known pool, with the address that was paid, the solo pool used and a printable certificate. Plus DigiByte scrypt and merge-mined chains. Updated hourly.'
           : `Solo and unclaimed blocks on ${name}, with the address that was paid. Updated hourly.`,
-      canonical: chain === 'ltc' ? '/solo' : `/solo?chain=${chain}`,
+      // The DigiByte list lives on /digibyte-scrypt (same solo blocks plus the chain stats).
+      canonical: chain === 'ltc' ? '/solo' : chain === 'dgb' ? '/digibyte-scrypt' : `/solo?chain=${chain}`,
       crumbs: [
         ['Home', '/'],
         ['Solo blocks', '/solo'],

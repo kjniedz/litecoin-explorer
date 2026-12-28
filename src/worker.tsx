@@ -38,8 +38,9 @@ import { headHandlers, nonce, scriptHashes, secure } from './lib/security';
 import { markBody, INK } from './lib/marks';
 import { BrandPage, ContactPage, PrivacyPage, StatusPage, TermsPage, humansTxt, securityTxt } from './views/trust';
 import { NotFoundCard, RetryCard } from './views/ui';
-import { edgeSwr } from './lib/seo';
+import { edgeObject, edgeSwr } from './lib/seo';
 import { seoFiles } from './sitemap';
+import { crawlerGate } from './lib/crawlers';
 import { guideRoute } from './views/learn';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
@@ -700,10 +701,13 @@ async function route(req: Request, env: RootEnv, ctx: ExecutionContext, url: URL
   if (!m.canonical || (url.protocol === 'http:' && !local)) return permanent(finalUrl(m.site.id, url), req);
   const known = wellKnown(url.pathname, url.host, env);
   if (known) return known;
+  // Scrapers and AI training crawlers on per-object pages (src/lib/crawlers.ts): the same policy as robots.txt.
+  const gated = crawlerGate(req, url.pathname);
+  if (gated) return gated;
   const id = m.site.id;
   let res: Response;
   try {
-    if (url.pathname === '/robots.txt' || url.pathname.startsWith('/sitemap')) {
+    if (url.pathname === '/robots.txt' || url.pathname === '/llms.txt' || url.pathname.startsWith('/sitemap')) {
       const coin = id === 'ltc' || id === 'doge' ? id : null;
       const files = await seoFiles(
         id,
@@ -714,8 +718,9 @@ async function route(req: Request, env: RootEnv, ctx: ExecutionContext, url: URL
       if (files) return files;
     }
     const build = () => (id === 'hub' ? hubRoute(req, env, ctx, url) : chainRoute(m.site, req, env, ctx, url));
+    const objTtl = objectTtl(id, url);
     const ttl = edgeTtl(id, url.pathname);
-    res = ttl ? await edgeSwr(req, ctx, { ttl, params: cacheParams(url) }, build) : await build();
+    res = objTtl ? await edgeObject(req, ctx, { ttl: objTtl, params: cacheParams(url) }, build) : ttl ? await edgeSwr(req, ctx, { ttl, params: cacheParams(url) }, build) : await build();
   } catch (e) {
     const rid = requestId(req);
     logEvent('unhandled', { request_id: rid, site: id, method: req.method, url: safeUrl(req.url), error: String(e), stack: e instanceof Error ? e.stack?.split('\n').slice(0, 5).join(' | ') : undefined }, 'error');
@@ -755,6 +760,18 @@ function edgeTtl(id: SiteId, p: string): number {
   if (p === '/rich-list' || p === '/labels' || p === '/flows' || p === '/mining/pools') return 120;
   if (p === '/whales' || p === '/mining' || p === '/mweb' || p.startsWith('/graphs/')) return 60;
   if (/^\/block\/\d{1,9}$/.test(p) || p.startsWith('/entity/')) return 60;
+  return 0;
+}
+
+/**
+ * Fresh window (seconds) for per-object pages on chain domains, cached by edgeObject: deeply confirmed
+ * transactions and blocks stay a week, and a last good copy answers while the upstream is down. 0 = not one.
+ */
+function objectTtl(id: SiteId, url: URL): number {
+  if (id === 'hub' || id === 'litvm') return 0;
+  const p = url.pathname;
+  if (/^\/tx\/[0-9a-fA-F]{64}$/.test(p) || /^\/block\/([0-9a-fA-F]{64}|\d{1,10})$/.test(p)) return 60;
+  if (/^\/address\/[0-9A-Za-z]{14,90}$/.test(p) && !url.searchParams.has('after')) return 120;
   return 0;
 }
 

@@ -243,6 +243,19 @@ export async function addressKind(a: string, c: ChainConf): Promise<AddrKind | n
   return b[0] === c.p2pkh ? 'P2PKH' : b[0] === c.p2sh ? 'P2SH' : null;
 }
 
+/**
+ * False only for a base58 string whose checksum is wrong (typos, or bots that lowercase addresses), so
+ * those 404 here without an upstream call. Bech32 and unknown shapes return true; the API decides.
+ */
+export async function b58ChecksumOk(a: string): Promise<boolean> {
+  if (!B58.test(a)) return true;
+  const b = b58decode(a);
+  if (!b || b.length !== 25) return false;
+  const sum = await sha256d(b.slice(0, 21));
+  for (let i = 0; i < 4; i++) if (sum[i] !== b[21 + i]) return false;
+  return true;
+}
+
 /** Shape-only check, for quick routing. */
 export function looksLikeAddress(a: string, c: ChainConf): boolean {
   if (c.hrp && a.toLowerCase().startsWith(c.hrp + '1')) return /^[a-z0-9]{14,90}$/i.test(a);

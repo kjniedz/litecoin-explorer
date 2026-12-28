@@ -6,7 +6,7 @@ import { registerChain, renderSite, SiteAbout, type SiteDeps } from '../views/so
 import { origin, SITES, type Site, type SiteId } from '../lib/sites';
 import type { PageMeta } from '../views/layout';
 import { CHAINS, LIVE_IDS, type ChainConf } from './config';
-import { addressKind, collectionItems, collectionsLive, HEX64, INSC_ID, inscriptionInfo, inscriptionsOf, inscriptionText, looksLikeAddress, mempoolOf, NotFound, sourceFor, type Ctx, type Source } from './source';
+import { addressKind, b58ChecksumOk, collectionItems, collectionsLive, HEX64, INSC_ID, inscriptionInfo, inscriptionsOf, inscriptionText, looksLikeAddress, mempoolOf, NotFound, sourceFor, type Ctx, type Source } from './source';
 import { AboutText, AddressInscPage, AddressPage, ApiDocs, BlockPage, BlocksPage, HomePage, InscriptionPage, Message, TxPage } from './views';
 import * as alts from '../alts';
 import { auxPrice } from '../lib/aux';
@@ -17,7 +17,7 @@ import { promoFor } from '../lib/promo';
 import { PromoRow, ShareRank, SponsorSlot, BuySwap } from '../views/revenue';
 import { cardResponse, edgeCached, embedHtml, embedLimit, embedResponse, fmtCoins, fmtUsd, ago, ListBody, parseCardPath, PriceBody, shortAddr as cut, type RankData } from '../embeds';
 import { guideRoute } from '../views/learn';
-import { addressDescription, addressIndexable, blockIndexable, datasetLd, edgeSwr, organizationLd, txIndexable, websiteLd } from '../lib/seo';
+import { addressDescription, addressIndexable, blockIndexable, datasetLd, edgeSwr, FINAL_CONFIRMATIONS, IMMUTABLE_HINT, organizationLd, txIndexable, websiteLd } from '../lib/seo';
 import {
   CollectionPage,
   CollectionsPage,
@@ -394,11 +394,11 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
       const [b, tip] = await Promise.all([src.block(m[1]), src.tip()]);
       const pg = Math.max(1, Math.min(Math.ceil(b.txCount / 25), Number(q.get('page')) || 1));
       const { txs, pageSize } = await src.blockTxs(b, pg);
-      return page(site, c, deps, `/block/${b.height}`, `${c.name} block #${b.height}`, <BlockPage c={c} b={b} txs={txs} tip={tip} page={pg} pageSize={pageSize} />, {
+      return final(tip > 0 && tip - b.height + 1 >= FINAL_CONFIRMATIONS, page(site, c, deps, `/block/${b.height}`, `${c.name} block #${b.height}`, <BlockPage c={c} b={b} txs={txs} tip={tip} page={pg} pageSize={pageSize} />, {
         description: `${c.name} block ${b.height}: ${b.txCount} transactions, mined ${new Date(b.time * 1000).toISOString().slice(0, 10)}.`,
         crumbs: [['Home', '/'], ['Blocks', '/blocks'], [`Block ${b.height}`, `/block/${b.height}`]],
         noindex: pg > 1 || !blockIndexable(b.time),
-      });
+      }));
     }
 
     m = p.match(/^\/tx\/([0-9a-fA-F]{64})$/);
@@ -409,18 +409,18 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
         // Whale moves: the forward crawl keeps the largest transactions of each block in big_txs.
         safe((db) => db.prepare('SELECT 1 AS x FROM big_txs WHERE chain = ? AND txid = ?').bind(chain, m![1].toLowerCase()).first<{ x: number }>(), deps, null, 1500),
       ]);
-      return page(site, c, deps, `/tx/${tx.txid}`, `${c.name} transaction ${tx.txid.slice(0, 12)}`, <TxPage c={c} tx={tx} tip={tip} />, {
+      return final(tx.height !== null && tip > 0 && tip - tx.height + 1 >= FINAL_CONFIRMATIONS, page(site, c, deps, `/tx/${tx.txid}`, `${c.name} transaction ${tx.txid.slice(0, 12)}`, <TxPage c={c} tx={tx} tip={tip} />, {
         description: `${c.name} transaction ${tx.txid}: ${tx.vin.length} inputs, ${tx.vout.length} outputs${tx.height !== null ? `, block ${tx.height}` : ', unconfirmed'}.`,
         crumbs: [['Home', '/'], ['Transaction', `/tx/${tx.txid}`]],
         noindex: !txIndexable({ whale: !!big }),
-      });
+      }));
     }
 
     m = p.match(/^\/address\/([0-9A-Za-z]{14,90})(\/inscriptions)?$/);
     if (m) {
       const a = m[1];
       const kind = await addressKind(a, c);
-      if (!kind && !looksLikeAddress(a, c)) return notFound(site, c, deps, p, `That is not a ${c.name} address.`);
+      if (!kind && (!looksLikeAddress(a, c) || !(await b58ChecksumOk(a)))) return notFound(site, c, deps, p, `That is not a ${c.name} address.`);
       if (m[2]) {
         if (!c.insc) return null;
         const pg = Math.max(1, Math.min(10000, Number(q.get('page')) || 1));
@@ -523,6 +523,12 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
       503,
     ));
   }
+}
+
+/** Marks a deeply confirmed tx or block page as final, so the edge keeps it a week (src/lib/seo.ts edgeObject). */
+function final(isFinal: boolean, res: Response): Response {
+  if (isFinal && res.status === 200) res.headers.set(IMMUTABLE_HINT, 'immutable');
+  return res;
 }
 
 /** Upstream outages: tell crawlers to come back (503 + Retry-After) and never cache the error. */

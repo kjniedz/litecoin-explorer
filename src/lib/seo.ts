@@ -12,6 +12,7 @@
 //   registerPaths('ltc', 'pages', () => [{ path: '/halving', changefreq: 'daily' }]);
 // Only indexable URLs belong in a sitemap: anything rendered with noindex must stay out.
 import type { SiteId } from './sites';
+import { robotsGroups } from './crawlers';
 
 export type SitemapGroup = 'pages' | 'guides' | 'entities' | 'daily';
 export const SITEMAP_GROUPS: SitemapGroup[] = ['pages', 'guides', 'entities', 'daily'];
@@ -72,15 +73,20 @@ export const NOINDEX = 'noindex,follow';
 export const BLOCK_INDEX_DAYS = 30;
 /** Ranked addresses up to this rank are indexable. */
 export const ADDRESS_INDEX_RANK = 10_000;
+/** Ranked addresses up to this rank go in the address sitemaps (labelled ones always do). */
+export const ADDRESS_SITEMAP_RANK = 1_000;
 
 /** A block page is indexable while the block is recent. `time` in unix seconds. */
 export function blockIndexable(time: number | null | undefined, now = Date.now() / 1000): boolean {
   return !!time && now - time <= BLOCK_INDEX_DAYS * 86400;
 }
 
-/** A transaction page is indexable when it is a whale move, touches a labelled address, or is MWEB. */
-export function txIndexable(t: { whale?: boolean; labelled?: boolean; mweb?: boolean }): boolean {
-  return !!(t.whale || t.labelled || t.mweb);
+/**
+ * Transaction pages are never indexed (noindex,follow): there are hundreds of millions, each is thin, and
+ * crawling them burned upstream budget. Whale moves are indexed through the daily whale pages instead.
+ */
+export function txIndexable(_t: { whale?: boolean; labelled?: boolean; mweb?: boolean }): boolean {
+  return false;
 }
 
 /** An address page is indexable when it is labelled, or ranked in the top 10K with a positive balance. */
@@ -109,9 +115,12 @@ export function addressDescription(o: { chain: string; ticker: string; address: 
 
 // ---------- robots.txt ----------
 
-/** robots.txt for a site: everything allowed except private or infinite paths, plus the sitemap index. */
-export function robotsTxt(originUrl: string, disallow: string[]): Response {
-  const lines = ['User-agent: *', 'Allow: /', ...disallow.map((d) => `Disallow: ${d}`), '', `Sitemap: ${originUrl}/sitemap.xml`, ''];
+/**
+ * robots.txt for a site: everything allowed except private or infinite paths, AI training crawlers kept
+ * off per-object pages, scrapers kept out (src/lib/crawlers.ts), plus the sitemap index.
+ */
+export function robotsTxt(originUrl: string, disallow: string[], hub = false): Response {
+  const lines = [...robotsGroups(disallow, hub), `Sitemap: ${originUrl}/sitemap.xml`, ''];
   return new Response(lines.join('\n'), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
 }
 
@@ -221,4 +230,68 @@ export async function edgeSwr(req: Request, ctx: ExecutionContext, opts: { ttl: 
     }
   }
   return store(await build());
+}
+
+/** Response header a page sets when its content no longer changes (a deeply confirmed tx or block). */
+export const IMMUTABLE_HINT = 'x-cache-hint';
+/** Confirmations after which a tx or block page is treated as final. */
+export const FINAL_CONFIRMATIONS = 6;
+/** How long a last-good copy of an object page is kept for upstream outages. */
+const STALE_IF_ERROR = 7 * 86400;
+/** Fresh window for final pages. */
+const FINAL_TTL = 7 * 86400;
+
+/**
+ * Edge cache for per-object pages (tx, block, address). Fresh for `ttl` seconds, or a week when the page
+ * marked itself final with IMMUTABLE_HINT. When the upstream is busy (a 5xx), the last good copy up to a
+ * week old answers instead of the "Data source busy" page, so floods and upstream outages do not turn
+ * into hundreds of thousands of 503s.
+ */
+export async function edgeObject(req: Request, ctx: ExecutionContext, opts: { ttl: number; params?: Record<string, string | number | null> }, build: () => Promise<Response>): Promise<Response> {
+  if (req.method !== 'GET') return build();
+  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
+  if (!cache) return strip(await build());
+  const u = new URL(req.url);
+  const k = new URL(u.origin + '/__obj' + u.pathname);
+  for (const [name, v] of Object.entries(opts.params ?? {}).sort(([a], [b]) => a.localeCompare(b))) if (v !== null && v !== '') k.searchParams.set(name, String(v));
+  const cacheKey = new Request(k.toString(), { method: 'GET' });
+  const hit = await cache.match(cacheKey).catch(() => undefined);
+  const age = hit ? (Date.now() - Number(hit.headers.get(AT) ?? 0)) / 1000 : Infinity;
+  const fresh = hit ? (hit.headers.get(IMMUTABLE_HINT) === 'immutable' ? FINAL_TTL : opts.ttl) : 0;
+  const serve = (r: Response, state: string) => {
+    const out = new Response(r.body, r);
+    out.headers.delete(IMMUTABLE_HINT);
+    out.headers.delete(AT);
+    out.headers.set('cache-control', `public, max-age=${Math.min(fresh || opts.ttl, 300)}`);
+    out.headers.set('x-edge-cache', state);
+    return out;
+  };
+  if (hit && age <= fresh) return serve(hit, 'HIT');
+  let res: Response;
+  try {
+    res = await build();
+  } catch (e) {
+    if (hit && age <= STALE_IF_ERROR) return serve(hit, 'STALE-IF-ERROR');
+    throw e;
+  }
+  if (res.status >= 500 && hit && age <= STALE_IF_ERROR) return serve(hit, 'STALE-IF-ERROR');
+  if (res.status !== 200 || res.headers.has('set-cookie') || /no-store|private/.test(res.headers.get('cache-control') ?? '')) return strip(res);
+  const final = res.headers.get(IMMUTABLE_HINT) === 'immutable';
+  const stored = new Response(res.body, res);
+  stored.headers.set(AT, String(Date.now()));
+  stored.headers.set('cache-control', `public, max-age=${STALE_IF_ERROR}`);
+  ctx.waitUntil(cache.put(cacheKey, stored.clone()).catch(() => {}));
+  const out = new Response(stored.body, stored);
+  out.headers.delete(IMMUTABLE_HINT);
+  out.headers.delete(AT);
+  out.headers.set('cache-control', `public, max-age=${final ? 300 : Math.min(opts.ttl, 60)}`);
+  out.headers.set('x-edge-cache', 'MISS');
+  return out;
+}
+
+function strip(res: Response): Response {
+  if (!res.headers.has(IMMUTABLE_HINT)) return res;
+  const out = new Response(res.body, res);
+  out.headers.delete(IMMUTABLE_HINT);
+  return out;
 }

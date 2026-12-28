@@ -36,7 +36,8 @@ import { topPct } from './embeds';
 import { WhaleMovesCard } from './views/whales';
 import { NotFoundCard, RetryCard } from './views/ui';
 import { logEvent, requestId } from './lib/health';
-import { addressDescription, addressIndexable, blockIndexable, datasetLd, organizationLd, txIndexable, websiteLd } from './lib/seo';
+import { b58ChecksumOk } from './esplora/source';
+import { addressDescription, addressIndexable, blockIndexable, datasetLd, FINAL_CONFIRMATIONS, IMMUTABLE_HINT, organizationLd, txIndexable, websiteLd } from './lib/seo';
 import { WHALE_MIN } from './lib/whales';
 import { mwebHint } from './lib/chain';
 import { guideRoute } from './views/learn';
@@ -70,6 +71,12 @@ app.use('*', async (c, next) => {
   useEnv(c.env);
   await next();
 });
+
+/** Marks a deeply confirmed tx or block page as final, so the edge keeps it a week (src/lib/seo.ts edgeObject). */
+function final(isFinal: boolean, res: Response): Response {
+  if (isFinal && res.status === 200) res.headers.set(IMMUTABLE_HINT, 'immutable');
+  return res;
+}
 
 function page(c: C, title: string, body: Child, opts: Partial<PageMeta> = {}, status = 200) {
   const meta: PageMeta = {
@@ -337,7 +344,8 @@ function coinsExact(v: number): string {
 app.get('/address/:addr', async (c) => {
   const a = normalizeAddress(c.req.param('addr'));
   if (classify(a) === 'mweb') return page(c, 'MWEB address', <MessagePage title="MWEB address" body="MWEB (MimbleWimble Extension Block) addresses are private: balances and history are not visible on chain." />, {}, 200);
-  if (!isAddress(a)) return page(c, 'Not found', <MessagePage title={`Not a ${COIN.name} address`} body={`"${a}" does not look like a ${COIN.name} address.`} />, { noindex: true }, 404);
+  // A bad base58 checksum (a typo, or a bot that lowercased the address) is a 404 without an upstream call.
+  if (!isAddress(a) || !(await b58ChecksumOk(a))) return page(c, 'Not found', <MessagePage title={`Not a ${COIN.name} address`} body={`"${a}" does not look like a ${COIN.name} address.`} />, { noindex: true }, 404);
   if (a !== c.req.param('addr')) return c.redirect(`/address/${a}`, 301);
   const after = c.req.query('after');
   try {
@@ -497,10 +505,10 @@ app.get('/tx/:id', async (c) => {
     const mw = ltc ? mwebHint(tx) : null;
     const indexable = txIndexable({ whale: outCoins >= WHALE_MIN[COIN.id as 'ltc' | 'doge'], labelled, mweb: !!mw });
     const when = tx.status.block_time ? new Date(tx.status.block_time * 1000).toISOString().slice(0, 10) : null;
-    return page(c, `Transaction ${id.slice(0, 12)}…`, <TxPage tx={tx} labels={labels} tip={tip} price={price} extra={extra} />, {
+    return final(tx.status.confirmed && tip > 0 && tip - (tx.status.block_height ?? tip) + 1 >= FINAL_CONFIRMATIONS, page(c, `Transaction ${id.slice(0, 12)}…`, <TxPage tx={tx} labels={labels} tip={tip} price={price} extra={extra} />, {
       description: `${COIN.name} transaction ${id.slice(0, 16)}…: ${outCoins.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${COIN.ticker} out to ${tx.vout.length} output${tx.vout.length === 1 ? '' : 's'} from ${tx.vin.length} input${tx.vin.length === 1 ? '' : 's'}${tx.status.confirmed ? `, block ${tx.status.block_height}${when ? ` on ${when}` : ''}` : ', unconfirmed'}${mw ? ` (${mw})` : ''}.`,
       noindex: !indexable,
-    });
+    }));
   } catch (e) {
     if (e instanceof NotFound) {
       // maybe it is a block hash
@@ -543,7 +551,7 @@ app.get('/block/:id', async (c) => {
     ]);
     const pegoutAddrs = (mb?.hogEx?.pegoutOutputs ?? []).map((o) => o.addresses?.[0]).filter((x): x is string => !!x);
     const labels = await labelsFor(c.env.DB, [...ioAddresses(txs), ...pegoutAddrs, ...((block.extras as any)?.coinbaseAddresses ?? [])]);
-    return page(
+    return final(tip > 0 && tip - block.height + 1 >= FINAL_CONFIRMATIONS, page(
       c,
       `Block ${block.height}`,
       <BlockPage block={block} txs={txs} labels={labels} tip={tip} price={price} start={start} pageSize={ps} extra={
@@ -560,7 +568,7 @@ app.get('/block/:id', async (c) => {
         canonical: `/block/${block.height}`,
         crumbs: [['Home', '/'], ['Blocks', '/blocks'], [`Block ${block.height}`, `/block/${block.height}`]],
       },
-    );
+    ));
   } catch (e) {
     if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Block not found" body="No block with this height or hash." />, { noindex: true }, 404);
     throw e;

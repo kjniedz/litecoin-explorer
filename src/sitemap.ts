@@ -2,8 +2,9 @@
 // The fixed pages and data-driven groups are registered here; other modules add theirs with
 // registerPaths (src/lib/seo.ts). Address sitemaps are built here directly because they page.
 import { HIDE_SCORE } from './lib/labels';
-import { edgeSwr, indexablePaths, registerPaths, robotsTxt, SITEMAP_GROUPS, ADDRESS_INDEX_RANK, type SeoDeps, type SeoUrl, type SitemapGroup } from './lib/seo';
-import { origin, type SiteId } from './lib/sites';
+import { edgeSwr, indexablePaths, registerPaths, robotsTxt, SITEMAP_GROUPS, ADDRESS_SITEMAP_RANK, type SeoDeps, type SeoUrl, type SitemapGroup } from './lib/seo';
+import { origin, SITES, type SiteId } from './lib/sites';
+import { guidesFor } from './views/learn';
 import { GRAPHS } from './views/network';
 import { MINING_PATHS } from './views/mining-hub';
 import { DIRECTORY_PATHS } from './views/directory';
@@ -25,7 +26,6 @@ registerPaths('hub', 'pages', () => [
   ...MINING_PATHS.map((p) => ({ path: p, lastmod: today(), changefreq: 'daily' as const })),
   ...DIRECTORY_PATHS.map((p) => ({ path: p, lastmod: today(), changefreq: 'daily' as const })),
   ...SOLO_PATHS.map((p) => ({ path: p, lastmod: today(), changefreq: 'daily' as const })),
-  { path: '/solo?chain=dgb', lastmod: today(), changefreq: 'daily' },
   { path: '/reserves', lastmod: today(), changefreq: 'daily' },
   { path: '/developers', changefreq: 'monthly' },
   { path: '/pricing', changefreq: 'monthly' },
@@ -118,15 +118,15 @@ registerPaths(['bells', 'pep'], 'entities', async ({ site, alts }) => {
 
 // ---------- addresses ----------
 
-/** Indexable addresses: ranked with a positive balance (top 10K), or labelled. Ordered for stable paging. */
+/** Sitemap addresses: ranked with a positive balance (top 1K), or labelled (pages to rank 10K stay indexable). Ordered for stable paging. */
 function addressQuery(site: SiteId, deps: SeoDeps): { db: D1Database; sql: string; binds: unknown[] } | null {
   const alt = ALT[site];
-  if (alt) return { db: deps.alts, sql: `SELECT address, updated_at AS at FROM rich_list WHERE chain = ? AND balance > 0 AND rank <= ${ADDRESS_INDEX_RANK}`, binds: [alt] };
+  if (alt) return { db: deps.alts, sql: `SELECT address, updated_at AS at FROM rich_list WHERE chain = ? AND balance > 0 AND rank <= ${ADDRESS_SITEMAP_RANK}`, binds: [alt] };
   if ((site === 'ltc' || site === 'doge') && deps.db) {
     return {
       db: deps.db,
       sql: `SELECT address, MAX(at) AS at FROM (
-              SELECT address, updated_at AS at FROM rich_list WHERE balance > 0 AND rank <= ${ADDRESS_INDEX_RANK}
+              SELECT address, updated_at AS at FROM rich_list WHERE balance > 0 AND rank <= ${ADDRESS_SITEMAP_RANK}
               UNION ALL
               SELECT address, updated_at AS at FROM labels WHERE status != 'hidden' AND score > ? AND category != 'cluster'
             ) GROUP BY address`,
@@ -204,7 +204,8 @@ const DISALLOW: Record<SiteId, string[]> = {
  */
 export async function seoFiles(site: SiteId, req: Request, deps: SeoDeps, base = origin(site)): Promise<Response | null> {
   const p = new URL(req.url).pathname;
-  if (p === '/robots.txt') return robotsTxt(base, DISALLOW[site]);
+  if (p === '/robots.txt') return robotsTxt(base, DISALLOW[site], site === 'hub');
+  if (p === '/llms.txt') return edgeSwr(req, deps.ctx, { ttl: 3600, swr: 86400 }, async () => new Response(await llmsTxt(site, deps, base), { headers: { 'content-type': 'text/plain; charset=utf-8' } }));
   if (!p.startsWith('/sitemap') || !p.endsWith('.xml')) return null;
   const build = async (): Promise<Response | null> => {
     if (p === '/sitemap.xml') return xml(await sitemapIndex(site, deps, base));
@@ -224,4 +225,95 @@ export async function seoFiles(site: SiteId, req: Request, deps: SeoDeps, base =
   };
   const res = await edgeSwr(req, deps.ctx, { ttl: 3600, swr: 86400 }, async () => (await build()) ?? new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } }));
   return res;
+}
+
+// ---------- llms.txt ----------
+
+/** Names for the fixed pages, so llms.txt reads as a site map for a person or a model. */
+const PAGE_NAMES: Record<string, string> = {
+  '/': 'Home: latest blocks, network stats and search',
+  '/rich-list': 'Rich list: the largest addresses by balance, with labels',
+  '/whales': 'Whale alerts: the largest recent transactions',
+  '/flows': 'Exchange flows: coins moving in and out of labelled exchanges',
+  '/labels': 'Address label registry (open, community reviewed)',
+  '/blocks': 'Latest blocks',
+  '/mempool': 'Mempool: unconfirmed transactions and fees',
+  '/api': 'Free JSON API reference for this chain',
+  '/about': 'About, sources and FAQ',
+  '/mining': 'Mining: hashrate, difficulty and pools',
+  '/mining/pools': 'Mining pool share',
+  '/mweb': 'MWEB (MimbleWimble Extension Blocks) activity',
+  '/mweb/blocks': 'MWEB per block',
+  '/graphs': 'Charts',
+  '/top-txs': 'Largest recent transactions',
+  '/miners': 'Miners and merge-mining parents',
+  '/stats': 'Chain statistics',
+  '/collections': 'Inscription collections',
+  '/merge-mining': 'Merge mining: which Scrypt chains are mined alongside Litecoin',
+  '/calculator': 'Scrypt mining calculator',
+  '/tracker': 'Merge-mining tracker',
+  '/pools': 'Scrypt mining pool directory',
+  '/auxpow-chain-ids': 'AuxPoW chain id registry',
+  '/calendar': 'Halvings and network upgrade calendar',
+  '/solo': 'Solo mining hall of fame: Litecoin blocks found by solo miners',
+  '/solo/odds': 'Solo mining odds calculator',
+  '/digibyte-scrypt': 'DigiByte scrypt: solo blocks and chain stats',
+  '/reserves': 'Exchange reserves for LTC and DOGE',
+  '/developers': 'Developers: free JSON API, API keys and the MCP server',
+  '/pricing': 'API Pro plans',
+  '/mcp': 'MCP server for AI assistants',
+  '/halving': 'Halving countdown',
+  '/supply': 'Circulating supply and issuance',
+  '/fees': 'Fee estimates',
+  '/convert': 'Coin to USD converter',
+  '/tools': 'Tools',
+  '/tools/decode-tx': 'Decode a raw transaction',
+  '/tools/verify-message': 'Verify a signed message',
+  '/rich-list/distribution': 'Wealth distribution by balance band',
+  '/whales/archive': 'Whale alert archive by day',
+  '/advertise': 'Advertise and sponsor slots',
+  '/widgets': 'Embeddable widgets',
+  '/status': 'Live status of every data source',
+  '/terms': 'Terms of use',
+  '/privacy': 'Privacy policy',
+  '/contact': 'Contact',
+  '/brand': 'Brand kit',
+};
+
+async function llmsTxt(site: SiteId, deps: SeoDeps, base: string): Promise<string> {
+  const s = SITES[site];
+  const hub = 'https://scryptscan.com';
+  // Named pages first; templated pages (/convert/1-ltc-to-usd, /graphs/x) are left out.
+  const pages = (await indexablePaths(site, 'pages', deps).catch(() => [] as SeoUrl[]))
+    .filter((u) => !u.path.includes('?') && !/^\/(graphs|convert)\/./.test(u.path))
+    .sort((a, b) => Number(!PAGE_NAMES[a.path]) - Number(!PAGE_NAMES[b.path]));
+  const guides = guidesFor(site);
+  const lines: string[] = [`# ${s.name}`, '', `> ${s.tagline}`, ''];
+  lines.push(
+    site === 'hub'
+      ? `${s.name} is the hub of a family of independent explorers for Litecoin and the merge-mined Scrypt chains: litecoinscan.com, dogecoinscan.com, bellscoinscan.com, pepecoinscan.com, dingocoinscan.com and litvmscan.com.`
+      : `${s.name} is an independent ${s.chain} explorer in the ScryptScan family (${hub}).`,
+    `It is not affiliated with ${s.owners}. Data comes from public nodes and explorers and is shown with its source.`,
+    '',
+    '## Key pages',
+    ...pages.map((u) => `- [${PAGE_NAMES[u.path] ?? u.path}](${base}${u.path})`),
+  );
+  if (site === 'ltc' || site === 'doge') lines.push(`- [Rich list CSV download](${base}/rich-list.csv): free, no key`);
+  if (guides.length) {
+    lines.push('', '## Guides', `- [All guides](${base}/learn)`);
+    for (const g of guides) lines.push(`- [${g.title}](${base}/learn/${g.slug}): ${g.blurb}`);
+  }
+  lines.push(
+    '',
+    '## Data access for programs and AI assistants',
+    `- [Free JSON API and keys](${hub}/developers): 60 requests a minute without a key`,
+    ...(site === 'litvm' || site === 'hub' ? [] : [`- [API reference for ${s.chain}](${base}/api)`]),
+    `- [MCP server](${hub}/mcp): remote MCP endpoint at ${hub}/mcp, read-only tools for addresses, transactions, blocks, rich lists and labels`,
+    `- [API Pro](${hub}/pricing): higher limits and larger pages`,
+    '',
+    '## Crawling',
+    'Please use the API or MCP server rather than crawling transaction, block and address pages; AI training crawlers are kept off those paths (see /robots.txt).',
+    '',
+  );
+  return lines.join('\n');
 }
