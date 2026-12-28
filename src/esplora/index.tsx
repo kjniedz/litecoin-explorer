@@ -16,6 +16,8 @@ import { logEvent, requestId } from '../lib/health';
 import { promoFor } from '../lib/promo';
 import { PromoRow, ShareRank, SponsorSlot, BuySwap } from '../views/revenue';
 import { cardResponse, edgeCached, embedHtml, embedLimit, embedResponse, fmtCoins, fmtUsd, ago, ListBody, parseCardPath, PriceBody, shortAddr as cut, type RankData } from '../embeds';
+import { guideRoute } from '../views/learn';
+import { addressDescription, addressIndexable, blockIndexable, datasetLd, edgeSwr, organizationLd, txIndexable, websiteLd } from '../lib/seo';
 import {
   CollectionPage,
   CollectionsPage,
@@ -146,20 +148,8 @@ const rangeOf = <T extends string>(v: string | null, all: readonly T[], dflt: T)
  * reads (`params`), so junk query strings (/?x=1) share the cached copy instead of rebuilding it.
  */
 async function edge(req: Request, ctx: ExecutionContext, ttl: number, build: () => Promise<Response>, params: Record<string, string | number | null> = {}): Promise<Response> {
-  if (req.method !== 'GET') return build();
-  const u = new URL(req.url);
-  const k = new URL(u.origin + u.pathname);
-  for (const [name, v] of Object.entries(params).sort(([a], [b]) => a.localeCompare(b))) if (v !== null) k.searchParams.set(name, String(v));
-  const key = new Request(k.toString(), { method: 'GET' });
-  const cache = caches.default;
-  const hit = await cache.match(key).catch(() => undefined);
-  if (hit) return hit;
-  const res = await build();
-  if (res.status !== 200) return res;
-  const out = new Response(res.body, res);
-  out.headers.set('cache-control', `public, max-age=${ttl}`);
-  ctx.waitUntil(cache.put(key, out.clone()).catch(() => {}));
-  return out;
+  // Stale-while-revalidate: a stale copy is served at once for up to 10x the TTL while a fresh one builds.
+  return edgeSwr(req, ctx, { ttl, swr: Math.max(ttl * 10, 300), params }, build);
 }
 
 function jsonRes(data: unknown, status = 200, maxAge = 15): Response {
@@ -258,15 +248,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
         hideSearch: true,
         title: c.title,
         description: c.description,
-        jsonld: [
-          {
-            '@context': 'https://schema.org',
-            '@type': 'WebSite',
-            name: site.name,
-            url: o + '/',
-            potentialAction: { '@type': 'SearchAction', target: { '@type': 'EntryPoint', urlTemplate: `${o}/search?q={search_term_string}` }, 'query-input': 'required name=search_term_string' },
-          },
-        ],
+        jsonld: [websiteLd(site.name, o, site.tagline), organizationLd(site.name, o, `${o}/icon-${site.id}-512.png`)],
       });
       });
     }
@@ -306,6 +288,18 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
           description: `The richest ${c.name} (${c.ticker}) addresses ranked by balance, with the distribution of coins across holders. Free CSV and JSON.`,
           crumbs: [['Home', '/'], ['Rich list', '/rich-list']],
           noindex: pg > 1 || !list.rows.length,
+          jsonld: list.rows.length
+            ? [
+                datasetLd({
+                  name: `${c.name} rich list: top ${c.ticker} addresses`,
+                  description: `The ${list.total.toLocaleString('en-US')} largest ${c.name} (${c.ticker}) addresses ranked by balance, with transaction counts and the distribution of coins across holders.`,
+                  url: `${o}/rich-list`,
+                  keywords: [c.name, c.ticker, 'rich list', 'top addresses'],
+                  modified: list.updated,
+                  download: [{ url: `${o}/rich-list.csv`, format: 'text/csv' }, { url: `${o}/api/v1/richlist`, format: 'application/json' }],
+                }),
+              ]
+            : undefined,
         });
       }, { page: pg });
     }
@@ -354,6 +348,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
         const days = await daysOf(deps, chain, STAT_DAYS[range]);
         return page(site, c, deps, '/stats', `${c.name} network stats`, <StatsPage c={c} range={range} days={days} />, {
           description: `${c.name} (${c.ticker}) charts: transactions, volume, blocks, difficulty and hashrate per day.`,
+          jsonld: range === '30d' ? [datasetLd({ name: `${c.name} daily network statistics`, description: `Daily ${c.name} (${c.ticker}) transactions, transfer volume, blocks found, difficulty and estimated hashrate, computed from the chain by ${site.name}.`, url: `${o}/stats`, keywords: [c.name, c.ticker, 'hashrate', 'difficulty', 'transactions per day'], download: [{ url: `${o}/api/v1/stats/daily`, format: 'application/json' }] })] : undefined,
           crumbs: [['Home', '/'], ['Stats', '/stats']],
           noindex: range !== '30d',
         });
@@ -402,16 +397,22 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
       return page(site, c, deps, `/block/${b.height}`, `${c.name} block #${b.height}`, <BlockPage c={c} b={b} txs={txs} tip={tip} page={pg} pageSize={pageSize} />, {
         description: `${c.name} block ${b.height}: ${b.txCount} transactions, mined ${new Date(b.time * 1000).toISOString().slice(0, 10)}.`,
         crumbs: [['Home', '/'], ['Blocks', '/blocks'], [`Block ${b.height}`, `/block/${b.height}`]],
-        noindex: pg > 1,
+        noindex: pg > 1 || !blockIndexable(b.time),
       });
     }
 
     m = p.match(/^\/tx\/([0-9a-fA-F]{64})$/);
     if (m) {
-      const [tx, tip] = await Promise.all([src.tx(m[1]), src.tip()]);
+      const [tx, tip, big] = await Promise.all([
+        src.tx(m[1]),
+        src.tip(),
+        // Whale moves: the forward crawl keeps the largest transactions of each block in big_txs.
+        safe((db) => db.prepare('SELECT 1 AS x FROM big_txs WHERE chain = ? AND txid = ?').bind(chain, m![1].toLowerCase()).first<{ x: number }>(), deps, null, 1500),
+      ]);
       return page(site, c, deps, `/tx/${tx.txid}`, `${c.name} transaction ${tx.txid.slice(0, 12)}`, <TxPage c={c} tx={tx} tip={tip} />, {
         description: `${c.name} transaction ${tx.txid}: ${tx.vin.length} inputs, ${tx.vout.length} outputs${tx.height !== null ? `, block ${tx.height}` : ', unconfirmed'}.`,
         crumbs: [['Home', '/'], ['Transaction', `/tx/${tx.txid}`]],
+        noindex: !txIndexable({ whale: !!big }),
       });
     }
 
@@ -455,9 +456,10 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
         </div>
       );
       return page(site, c, deps, `/address/${a}`, `${c.name} address ${a}`, <AddressPage c={c} info={info} kind={kind} txs={list.txs} next={list.next} cursor={cursor} total={list.total} tip={tip} insc={insc} other={<>{other}{promoEl}</>} rank={rank && n(rank.rank) ? { rank: Number(rank.rank), balance: n(rank.balance) ?? 0 } : null} />, {
-        description: `${c.name} address ${a}: balance, total received and sent, and transaction history${c.insc ? ', plus inscriptions held' : ''}.`,
-        crumbs: [['Home', '/'], ['Address', `/address/${a}`]],
-        noindex: !!cursor || info.txCount === 0,
+        description: addressDescription({ chain: c.name, ticker: c.ticker, address: a, rank: rank && n(rank.rank) ? Number(rank.rank) : null, balanceCoins: info.balance / UNIT, txCount: info.txCount }),
+        crumbs: [['Home', '/'], ...(rank && n(rank.rank) ? ([['Rich list', '/rich-list']] as [string, string][]) : []), ['Address', `/address/${a}`]],
+        // The rich-list balance decides (the sitemap lists the same rows); a live balance counts too.
+        noindex: !!cursor || !addressIndexable({ rank: rank && n(rank.rank) ? Number(rank.rank) : null, balance: Math.max(info.balance, n(rank?.balance) ?? 0) }),
         image: ranked && !cursor ? `/card/${a}.png?v=${ranked}` : undefined,
       });
     }
@@ -498,28 +500,9 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
       );
     }
 
-    if (p === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /api/v1/\nSitemap: ${o}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
-    if (p === '/sitemap.xml') {
-      return await edge(req, ctx, 3600, async () => {
-        const fixed = ['/', '/blocks', '/top-txs', '/miners', '/stats', '/mempool', ...(c.insc ? ['/collections'] : []), '/about', '/api'];
-        // Collections from the indexer or the registry, and the top 1,000 rich-list addresses.
-        const [cols, rich] = await Promise.all([
-          c.insc ? collectionsOf(c, deps, ctx).then((r) => r.rows.slice(0, 500).map((x) => `/collection/${encodeURIComponent(x.slug)}`)) : Promise.resolve([] as string[]),
-          (async () => {
-            const out: string[] = [];
-            for (let pg = 1; pg <= Math.ceil(1000 / RICH_PAGE); pg++) {
-              const r = await richPage(deps, chain, pg);
-              out.push(...r.rows.map((x) => `/address/${x.address}`));
-              if (r.rows.length < RICH_PAGE || out.length >= 1000) break;
-            }
-            return out.slice(0, 1000);
-          })(),
-        ]);
-        const esc = (u: string) => u.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-        // The rich list page is noindex while it is empty (Bellscoin), so it is only listed when it has rows.
-        const urls = [...fixed, ...(rich.length ? ['/rich-list'] : []), ...cols, ...rich].map((u) => `<url><loc>${esc(o + u)}</loc></url>`).join('');
-        return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
-      });
+    if (p === '/learn' || p.startsWith('/learn/')) {
+      const g = guideRoute(site.id, p);
+      if (g) return page(site, c, deps, p, g.title, g.body, { description: g.description, jsonld: g.jsonld, crumbs: g.crumbs });
     }
 
     // Static files and anything else: let the family fallback decide (404 page).

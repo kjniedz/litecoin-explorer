@@ -5,6 +5,8 @@ import type { Child } from 'hono/jsx';
 import { Layout, Logo, type PageMeta } from './layout';
 import { Card, HeroBand, NotFoundCard, SignupForm } from './ui';
 import { CHAIN_SITE_IDS, origin, SITES, type Site, type SiteId } from '../lib/sites';
+import { organizationLd, websiteLd } from '../lib/seo';
+import { guideRoute } from './learn';
 
 export interface SiteDeps {
   db: D1Database; // shared D1 (signups table lives in the Litecoin database)
@@ -172,15 +174,14 @@ export async function chainSiteFetch(site: Site, req: Request, ctx: ExecutionCon
     return renderSite(site, deps, '/', `${site.chain} explorer`, <SoonPage site={site} {...notifyNote(url)} />, {
       noindex: url.searchParams.has('notify'),
       description: site.tagline,
-      jsonld: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: site.name, url: origin(site.id) + '/' }],
+      jsonld: [websiteLd(site.name, origin(site.id), site.tagline, site.id !== 'litvm'), organizationLd(site.name, origin(site.id), `${origin(site.id)}/icon-${site.id}-512.png`)],
     });
   }
   if (p === '/notify' && req.method === 'POST') return notify(site, req, deps);
   if (p === '/about') return renderSite(site, deps, '/about', 'About', <SiteAbout site={site} />, { description: `About ${site.name}: ${site.tagline}`, crumbs: [['Home', '/'], ['About', '/about']] });
-  if (p === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nSitemap: ${origin(site.id)}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
-  if (p === '/sitemap.xml') {
-    const urls = ['/', '/about'].map((u) => `<url><loc>${origin(site.id)}${u}</loc></url>`).join('');
-    return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
+  if ((p === '/learn' || p.startsWith('/learn/')) && (req.method === 'GET' || req.method === 'HEAD')) {
+    const g = guideRoute(site.id, p);
+    if (g) return renderSite(site, deps, p, g.title, g.body, { description: g.description, jsonld: g.jsonld, crumbs: g.crumbs });
   }
   if (p === '/search') return new Response(null, { status: 302, headers: { location: `${deps.hubUrl}/search${url.search}` } });
   return renderSite(site, deps, p, 'Not found', <NotFoundCard site={site.id} search={site.id !== 'litvm'} body={`There is no ${site.name} page at this address.`} placeholder={`Search ${site.chain}: address, tx or block`} />, { noindex: true }, 404);

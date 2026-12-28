@@ -15,7 +15,7 @@ import { MwebBlockSection, MwebBlocksPage, MwebKernelPage, MwebOutputPage, MwebP
 import { kvGet } from './lib/kv';
 import { statsHistory } from './lib/history';
 import { computed, etaFor, MINING_RANGES, pickRange, poolHistory, setSpaceDb, space, STAT_RANGES, warmCharts } from './lib/space';
-import { BlockFeesSection, BroadcastPage, GRAPHS, graphBody, GraphsPage, MiningPage, NetMempoolPage, PoolPage, projectedFees, PoolsPage, TxNetworkCard, type GraphId } from './views/network';
+import { BlockFeesSection, BroadcastPage, GRAPHS, GRAPH_SEO, graphBody, GraphsIndexPage, GraphsPage, MiningPage, NetMempoolPage, PoolPage, projectedFees, PoolsPage, TxNetworkCard, type GraphId } from './views/network';
 import { allLabelsForAddress, clientHash, labelsFor, myVotes, rateLimit, submitLabel, verifyTurnstile, vote, HIDE_SCORE } from './lib/labels';
 import { day, LITOSHI } from './lib/format';
 import { Layout, type PageMeta } from './views/layout';
@@ -35,6 +35,10 @@ import { topPct } from './embeds';
 import { WhaleMovesCard } from './views/whales';
 import { NotFoundCard, RetryCard } from './views/ui';
 import { logEvent, requestId } from './lib/health';
+import { addressDescription, addressIndexable, blockIndexable, datasetLd, organizationLd, txIndexable, websiteLd } from './lib/seo';
+import { WHALE_MIN } from './lib/whales';
+import { mwebHint } from './lib/chain';
+import { guideRoute } from './views/learn';
 import {
   AddressPage,
   AdminPage,
@@ -208,7 +212,13 @@ app.get('/', async (c) => {
     c,
     `${COIN.name} Explorer and Rich List`,
     <HomePage stats={stats} rows={rows} labels={labels} blocks={blocks} dist={dist ?? NO_DIST} recentLabels={recent.results} meta={meta} mweb={mw} network={fees || diff ? { fees: fees ? projectedFees(fees, pending) : null, diff, price } : null} whales={<WhaleMovesCard rows={whales} labels={labels} price={stats?.price_usd ?? 0} />} hist={hist} top100={top100} pending={pending} promo={<PromoRow site={COIN.id as SiteId} sponsor={promo.sponsor} links={promo.affiliates} />} />,
-    { description: `${COIN.name} (${COIN.ticker}) block explorer and rich list: the top 10,000 ${COIN.ticker} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''}, live blocks and a free API.`, crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`]] },
+    {
+      description: `${COIN.name} (${COIN.ticker}) block explorer and rich list: the top 10,000 ${COIN.ticker} addresses with owner labels, balance changes${COIN.id === 'ltc' ? ', MWEB activity' : ''}, live blocks and a free API.`,
+      jsonld: [
+        websiteLd(SITES[COIN.id as SiteId].name, c.env.SITE_URL, SITES[COIN.id as SiteId].tagline),
+        organizationLd(SITES[COIN.id as SiteId].name, c.env.SITE_URL, `${c.env.SITE_URL}/icon-${COIN.id}-512.png`),
+      ],
+    },
   );
 });
 
@@ -262,7 +272,28 @@ app.get('/rich-list', async (c) => {
     c,
     pageNo > 1 ? `${COIN.name} rich list, page ${pageNo}` : `${COIN.name} Rich List: Top ${count.toLocaleString('en-US')} ${COIN.ticker} Addresses`,
     <RichListPage rows={rows} labels={labels} stats={stats} page={pageNo} pages={pages} filter={filter} total={total?.n ?? 0} meta={meta} byCategory={byCat.results} dist={distView} mweb={mw} />,
-    { description: `${COIN.name} rich list: the ${count.toLocaleString('en-US')} largest ${COIN.ticker} addresses ranked by balance, with owner labels (exchanges, funds, whales), wealth distribution and 24h, 7d and 30d changes.`, noindex: pageNo > 10 || !!filter, crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`], ['Rich list', `/${COIN.id}/rich-list`]] },
+    {
+      description:
+        pageNo > 1
+          ? `${COIN.name} rich list page ${pageNo}: ${COIN.ticker} addresses ranked ${((pageNo - 1) * 100 + 1).toLocaleString('en-US')} to ${(pageNo * 100).toLocaleString('en-US')} by balance, with owner labels and 24h, 7d and 30d changes.`
+          : `${COIN.name} rich list: the ${count.toLocaleString('en-US')} largest ${COIN.ticker} addresses ranked by balance, with owner labels (exchanges, funds, whales), wealth distribution and 24h, 7d and 30d changes.`,
+      noindex: pageNo > 10 || !!filter,
+      canonical: pageNo > 1 && !filter ? `/rich-list?page=${pageNo}` : '/rich-list',
+      jsonld:
+        pageNo === 1 && !filter
+          ? [
+              datasetLd({
+                name: `${COIN.name} rich list: top ${count.toLocaleString('en-US')} ${COIN.ticker} addresses`,
+                description: `The ${count.toLocaleString('en-US')} largest ${COIN.name} (${COIN.ticker}) addresses ranked by balance, with community owner labels, transaction counts and daily balance snapshots for 24h, 7d and 30d changes.`,
+                url: `${c.env.SITE_URL}/rich-list`,
+                keywords: [COIN.name, COIN.ticker, 'rich list', 'top addresses', 'wealth distribution'],
+                modified: meta?.at ?? null,
+                download: [{ url: `${c.env.SITE_URL}/rich-list.csv`, format: 'text/csv' }, { url: `${c.env.SITE_URL}/api/v1/richlist`, format: 'application/json' }],
+              }),
+            ]
+          : undefined,
+      crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`], ['Rich list', `/${COIN.id}/rich-list`]],
+    },
   );
 });
 
@@ -379,6 +410,9 @@ app.get('/address/:addr', async (c) => {
       related = results;
     }
     const top = visible[0]?.name;
+    const owned = visible.filter((l) => l.category !== 'cluster');
+    const balance = stats.chain_stats.funded_txo_sum - stats.chain_stats.spent_txo_sum;
+    const indexable = !after && addressIndexable({ labelled: owned.length > 0, rank: rankRow?.rank ?? null, balance });
     return page(
       c,
       top ? `${top} (${a.slice(0, 10)}…)` : `${COIN.name} address ${a}`,
@@ -409,8 +443,9 @@ app.get('/address/:addr', async (c) => {
         }
       />,
       {
-        description: `${COIN.name} address ${a}${top ? ` labelled ${top}` : ''}${rankRow ? `, rank #${rankRow.rank.toLocaleString('en-US')} on the rich list` : ''}: balance, labels and transaction history.`,
-        noindex: !!after,
+        description: addressDescription({ chain: COIN.name, ticker: COIN.ticker, address: a, label: owned[0]?.name ?? null, rank: rankRow?.rank ?? null, balanceCoins: balance / LITOSHI, txCount: stats.chain_stats.tx_count }),
+        noindex: !indexable,
+        crumbs: [['Home', '/'], ...(rankRow ? ([['Rich list', '/rich-list']] as [string, string][]) : []), [owned[0]?.name ?? 'Address', `/address/${a}`]],
         // Ranked addresses share their rank card (rendered at the edge); the v= tail refreshes previews when the rank moves.
         image: rankRow && !after ? `/card/${a}.png?v=${rankRow.rank}` : undefined,
       },
@@ -453,7 +488,15 @@ app.get('/tx/:id', async (c) => {
     const extra = ltc ? (
       <TxNetworkCard confirmed={tx.status.confirmed} feeRate={feeRate} firstSeen={firstSeen} eta={tx.status.confirmed ? null : etaFor(cpfp?.effectiveFeePerVsize ?? feeRate, pblocks, COIN.blockSeconds)} cpfp={cpfp} rbf={rbf} txid={id} />
     ) : null;
-    return page(c, `Transaction ${id.slice(0, 12)}…`, <TxPage tx={tx} labels={labels} tip={tip} price={price} extra={extra} />, { description: `${COIN.name} transaction ${id}` });
+    const outCoins = tx.vout.reduce((s, o) => s + (o.value ?? 0), 0) / LITOSHI;
+    const labelled = [...labels.values()].some((ls) => ls.some((l) => l.category !== 'cluster'));
+    const mw = ltc ? mwebHint(tx) : null;
+    const indexable = txIndexable({ whale: outCoins >= WHALE_MIN[COIN.id as 'ltc' | 'doge'], labelled, mweb: !!mw });
+    const when = tx.status.block_time ? new Date(tx.status.block_time * 1000).toISOString().slice(0, 10) : null;
+    return page(c, `Transaction ${id.slice(0, 12)}…`, <TxPage tx={tx} labels={labels} tip={tip} price={price} extra={extra} />, {
+      description: `${COIN.name} transaction ${id.slice(0, 16)}…: ${outCoins.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${COIN.ticker} out to ${tx.vout.length} output${tx.vout.length === 1 ? '' : 's'} from ${tx.vin.length} input${tx.vin.length === 1 ? '' : 's'}${tx.status.confirmed ? `, block ${tx.status.block_height}${when ? ` on ${when}` : ''}` : ', unconfirmed'}${mw ? ` (${mw})` : ''}.`,
+      noindex: !indexable,
+    });
   } catch (e) {
     if (e instanceof NotFound) {
       // maybe it is a block hash
@@ -507,7 +550,12 @@ app.get('/block/:id', async (c) => {
           </>
         ) : null
       } />,
-      { description: `${COIN.name} block ${block.height}` },
+      {
+        description: `${COIN.name} block ${block.height.toLocaleString('en-US')}: ${block.tx_count.toLocaleString('en-US')} transactions, mined ${new Date(block.timestamp * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
+        noindex: start > 0 || !blockIndexable(block.timestamp),
+        canonical: `/block/${block.height}`,
+        crumbs: [['Home', '/'], ['Blocks', '/blocks'], [`Block ${block.height}`, `/block/${block.height}`]],
+      },
     );
   } catch (e) {
     if (e instanceof NotFound) return page(c, 'Not found', <MessagePage title="Block not found" body="No block with this height or hash." />, { noindex: true }, 404);
@@ -610,10 +658,26 @@ app.get('/mining/pool/:slug', async (c) => {
   }
 });
 
-app.get('/graphs', async (c) => {
+app.get('/graphs', (c) => {
   const no = ltcOnly(c);
   if (no) return no;
-  const g = GRAPHS.find((x) => x.id === c.req.query('chart')) ?? GRAPHS[0];
+  // Old query URLs (/graphs?chart=fees&range=1y) move to one path per chart.
+  const old = GRAPHS.find((x) => x.id === c.req.query('chart'));
+  if (old) {
+    const r = c.req.query('range');
+    return c.redirect(`/graphs/${old.id}${r && r !== old.dflt && (old.ranges as readonly string[]).includes(r) ? `?range=${r}` : ''}`, 301);
+  }
+  return page(c, `${COIN.name} Charts: Hashrate, Difficulty, Fees and Mempool`, <GraphsIndexPage />, {
+    description: `Free ${COIN.name} charts: network hashrate, difficulty adjustments, mining pool dominance, block fees and rewards, fee rates, block sizes and the mempool over time.`,
+    crumbs: [['Home', '/'], ['Charts', '/graphs']],
+  });
+});
+
+app.get('/graphs/:chart', async (c) => {
+  const no = ltcOnly(c);
+  if (no) return no;
+  const g = GRAPHS.find((x) => x.id === c.req.param('chart'));
+  if (!g) return page(c, 'Not found', <MessagePage title="Chart not found" body="There is no chart with this name. See all charts on the charts page." />, { noindex: true }, 404);
   const range = pickRange(c.req.query('range'), g.ranges, g.dflt);
   const ctx = c.executionCtx;
   const id = g.id as GraphId;
@@ -627,12 +691,15 @@ app.get('/graphs', async (c) => {
     if (id === 'mempool' || id === 'txrate') return space.stats(range, ctx);
     return space.blockSeries(id, range, ctx);
   })().catch(() => null);
-  return page(c, `${COIN.name} ${g.name.toLowerCase()} chart`, <GraphsPage chart={id} range={range} body={graphBody(id, data)} />, {
-    description: `${COIN.name} ${g.name.toLowerCase()} history chart.`,
+  const seo = GRAPH_SEO[id];
+  return page(c, seo.title, <GraphsPage chart={id} range={range} body={graphBody(id, data)} />, {
+    description: seo.description,
     noindex: range !== g.dflt,
+    canonical: `/graphs/${id}`,
+    jsonld: [datasetLd({ name: seo.title, description: seo.description, url: `${c.env.SITE_URL}/graphs/${id}`, keywords: [COIN.name, COIN.ticker, g.name, 'chart', 'history'] })],
+    crumbs: [['Home', '/'], ['Charts', '/graphs'], [g.name, `/graphs/${id}`]],
   });
 });
-
 
 // ---------- MWEB (Litecoin) ----------
 
@@ -847,6 +914,14 @@ app.post('/labels/:id/vote', async (c) => {
   return c.json({ ok: true, score, mine: mine.get(id) ?? 0 });
 });
 
+/** "Binance: 12 labelled Litecoin addresses holding 1,234,567 LTC, the largest ranked #3 on the rich list." */
+function entityDescription(name: string, n: number, bals: { balance: number; rank: number }[]): string {
+  const held = bals.reduce((s, b) => s + b.balance, 0) / LITOSHI;
+  const best = bals.reduce((m, b) => Math.min(m, b.rank), Infinity);
+  const holds = bals.length ? ` holding ${held.toLocaleString('en-US', { maximumFractionDigits: 0 })} ${COIN.ticker}${Number.isFinite(best) ? `, the largest ranked #${best.toLocaleString('en-US')} on the rich list` : ''}` : '';
+  return `${name}: ${n} labelled ${COIN.name} address${n === 1 ? '' : 'es'}${holds}. Balances, a 90 day holdings chart and recent flows.`;
+}
+
 app.get('/entity/:slug', async (c) => {
   const slug = c.req.param('slug');
   const { results } = await c.env.DB.prepare(
@@ -896,7 +971,7 @@ app.get('/entity/:slug', async (c) => {
       mwebFlows={flows && (flows.totals.in_n || flows.totals.out_n) ? <MwebFlowsCard flows={flows.rows} totals={flows.totals} labels={flowLabels} title={`${mwebName} and MWEB`} /> : null}
     />,
     {
-      description: `${name}: ${addrs.length} labelled ${COIN.name} address${addrs.length === 1 ? '' : 'es'}${now ? ` holding ${Math.round(now).toLocaleString('en-US')} ${COIN.ticker} in the top 10,000` : ''}, with a 90 day holdings chart and large inflows and outflows.`,
+      description: entityDescription(name, addrs.length, bals),
       crumbs: [['Home', '/'], [COIN.name, `/${COIN.id}`], ['Labels', `/${COIN.id}/labels`], [name, `/${COIN.id}/entity/${slug}`]],
     },
   );
@@ -1235,20 +1310,15 @@ app.get('/about', (c) => {
 
 app.get('/api', (c) => page(c, 'API', <ApiPage base={c.env.SITE_URL} />, { description: `Free JSON API for the ${COIN.name} rich list, whale alerts, exchange flows and address label registry.` }));
 
-app.get('/robots.txt', (c) => c.text(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /search\nSitemap: ${c.env.SITE_URL}/sitemap.xml\n`));
+// ---------- guides ----------
 
-app.get('/sitemap.xml', async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT address FROM rich_list ORDER BY rank LIMIT 1000').all<{ address: string }>();
-  const { results: ents } = await c.env.DB.prepare(`SELECT DISTINCT entity FROM labels WHERE entity IS NOT NULL AND status != 'hidden' AND category != 'cluster' LIMIT 1000`).all<{ entity: string }>();
-  const base = c.env.SITE_URL;
-  const extra = await featureSitemap(c.env).catch(() => [] as string[]);
-  const urls = ['/', '/rich-list', '/whales', '/flows', '/labels', '/blocks', '/mempool', '/api', ...(COIN.id === 'ltc' ? ['/mweb', '/mweb/blocks', '/mining', '/mining/pools', ...GRAPHS.map((g) => `/graphs?chart=${g.id}`)] : []), ...extra, ...results.map((r) => `/address/${r.address}`), ...ents.map((e) => `/entity/${e.entity}`)];
-  return c.body(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${base}${u.replace(/&/g, '&amp;')}</loc></url>`).join('')}</urlset>`,
-    200,
-    { 'content-type': 'application/xml' },
-  );
-});
+const learn = (c: C) => {
+  const g = guideRoute(COIN.id as SiteId, new URL(c.req.url).pathname);
+  if (!g) return page(c, 'Not found', <MessagePage title="Guide not found" body="There is no guide at this address. See all guides on the Learn page." />, { noindex: true }, 404);
+  return page(c, g.title, g.body, { description: g.description, jsonld: g.jsonld, crumbs: g.crumbs });
+};
+app.get('/learn', learn);
+app.get('/learn/:slug', learn);
 
 app.notFound((c) =>
   c.req.path.startsWith('/api/')

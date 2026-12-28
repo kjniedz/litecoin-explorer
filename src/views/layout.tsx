@@ -3,6 +3,8 @@ import { C } from '../lib/coin';
 import { raw } from 'hono/html';
 import { absUrl, CHAIN_SITE_IDS, SITES, type SiteId } from '../lib/sites';
 import { MARK, MARK_COLOR } from '../lib/marks';
+import { NOINDEX } from '../lib/seo';
+import { topGuides } from './learn';
 
 export interface PageMeta {
   title: string;
@@ -14,6 +16,8 @@ export interface PageMeta {
   rootUrl?: string; // https://scryptscan.com
   q?: string;
   noindex?: boolean;
+  /** Canonical path with query when the page is a distinct indexable view (rich list page 2). Defaults to path. */
+  canonical?: string;
   sister?: { name: string; url: string } | null;
   coins?: { id: string; name: string; url: string; on: boolean }[] | null;
   hub?: boolean; // the all-chains pages at the site root (no active coin)
@@ -60,7 +64,7 @@ function Wordmark(props: { id?: SiteId }) {
 function Head(props: { meta: PageMeta; fullTitle: string; desc: string; coin: string }) {
   const { meta, fullTitle, desc } = props;
   const root = (meta.rootUrl ?? meta.siteUrl).replace(/\/$/, '');
-  const url = meta.siteUrl + meta.path;
+  const url = meta.siteUrl + (meta.canonical ?? meta.path);
   const chainSite = props.coin !== 'hub' && props.coin in SITES;
   const image = root + (meta.image ?? (chainSite ? `/og-${props.coin}.png` : '/og.png'));
   // Per-site icon set from brand/render.mjs: favicon-{id}.svg, apple-touch-icon-{id}.png, site-{id}.webmanifest.
@@ -83,7 +87,7 @@ function Head(props: { meta: PageMeta; fullTitle: string; desc: string; coin: st
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>{fullTitle}</title>
       <meta name="description" content={desc} />
-      {meta.noindex ? <meta name="robots" content="noindex" /> : null}
+      {meta.noindex ? <meta name="robots" content={NOINDEX} /> : null}
       <link rel="canonical" href={url} />
       <meta property="og:site_name" content={brand} />
       <meta property="og:title" content={fullTitle} />
@@ -157,68 +161,47 @@ function Footer(props: { meta: PageMeta }) {
   const { meta } = props;
   const site = SITES[meta.siteId ?? (meta.hub ? 'hub' : (C.id as SiteId))];
   const year = new Date().getUTCFullYear();
+  // Each site links its own key pages first; other family sites get one compact Network row below.
+  // Links are written from the root: /{siteId}/x stays on (or goes to) that domain, plain paths go to the hub.
+  const own = (href: string) => (site.id === 'hub' ? href : `/${site.id}${href}`);
+  const ownPages: [string, string][] =
+    site.id === 'ltc'
+      ? [['/rich-list', 'Rich list'], ['/whales', 'Whale alerts'], ['/flows', 'Exchange flows'], ['/blocks', 'Blocks'], ['/fees', 'Fees'], ['/halving', 'Halving countdown'], ['/supply', 'Supply'], ['/mining', 'Mining'], ['/graphs', 'Charts'], ['/mweb', 'MWEB'], ['/labels', 'Address labels']]
+      : site.id === 'doge'
+        ? [['/rich-list', 'Rich list'], ['/whales', 'Whale alerts'], ['/flows', 'Exchange flows'], ['/blocks', 'Blocks'], ['/fees', 'Fees'], ['/supply', 'Supply'], ['/mining', 'Mining'], ['/graphs', 'Charts'], ['/labels', 'Address labels']]
+        : site.id === 'hub'
+          ? [['/merge-mining', 'Merge mining'], ['/calculator', 'Mining calculator'], ['/tracker', 'Payout tracker'], ['/learn/scrypt-coins', 'Scrypt coins'], ['/wallet/', `${BRAND} Wallet`]]
+          : site.id === 'litvm'
+            ? [['/', 'Testnet dashboard']]
+            : (meta.nav ?? []).filter(([href]) => href !== '/about' && href !== '/');
   const cols: [string, [string, string][]][] = [
-    [
-      'Litecoin',
-      [
-        ['/ltc/rich-list', 'Rich list'],
-        ['/ltc/whales', 'Whale alert'],
-        ['/ltc/flows', 'Exchange flows'],
-        ['/ltc/blocks', 'Blocks'],
-        ['/ltc/mempool', 'Mempool and fees'],
-        ['/ltc/mining', 'Mining'],
-        ['/ltc/graphs', 'Charts'],
-        ['/ltc/mweb', 'MWEB'],
-        ['/ltc/halving', 'Halving countdown'],
-        ['/ltc/labels', 'Address labels'],
-      ],
-    ],
-    [
-      'Dogecoin',
-      [
-        ['/doge/rich-list', 'Rich list'],
-        ['/doge/whales', 'Whale alert'],
-        ['/doge/blocks', 'Blocks'],
-        ['/doge/mempool', 'Mempool'],
-        ['/doge/fees', 'Fees'],
-        ['/doge/mining', 'Mining'],
-        ['/doge/graphs', 'Charts'],
-        ['/doge/supply', 'Supply'],
-        ['/doge/labels', 'Address labels'],
-      ],
-    ],
+    [site.id === 'hub' ? 'Explore' : site.chain, ownPages.map(([href, label]) => [href.startsWith('/wallet/') ? href : own(href), label] as [string, string])],
+    ['Learn', [...topGuides(site.id, 4).map((g) => [own(`/learn/${g.slug}`), g.title] as [string, string]), [own('/learn'), 'All guides']]],
     [
       'Developers',
       [
+        ...(site.id !== 'hub' && site.id !== 'litvm' ? ([[own('/api'), `${site.ticker} API`]] as [string, string][]) : []),
         ['/developers', 'API docs'],
         ['/pricing', 'API pricing'],
         ['/mcp', 'MCP server'],
         ['/widgets', 'Widgets'],
-        ['/ltc/tx/push', 'Broadcast a Litecoin tx'],
-        ['/doge/tools/decode-tx', 'Decode a Dogecoin tx'],
+        ...(site.id === 'ltc' || site.id === 'doge' ? ([[own('/tools'), 'Transaction tools'], [own('/tx/push'), 'Broadcast a transaction']] as [string, string][]) : []),
         ['https://github.com/kjniedz/litecoin-explorer', 'Source code'],
       ],
     ],
-    ['Network', [...CHAIN_SITE_IDS.map((id) => [`/${id}`, SITES[id].name] as [string, string]), ['/', BRAND], ['/wallet/', `${BRAND} Wallet`]]],
     [
       site.name,
       [
-        ['/about', 'About'],
+        [own('/about'), 'About'],
         ['/about#faq', 'FAQ'],
-        ['/ltc/labels/new', 'Submit a label'],
+        ...(site.id === 'ltc' || site.id === 'doge' ? ([[own('/labels/new'), 'Submit a label']] as [string, string][]) : []),
         ['/about#donate', 'Donate'],
         ['/advertise', 'Advertise'],
         ['https://github.com/kjniedz/litecoin-explorer/issues', 'Report a problem'],
       ],
     ],
   ];
-  // Bells, PEP and Dingo lead with their own pages in place of the Dogecoin column.
-  const own = (meta.nav ?? []).filter(([href]) => href !== '/' && href !== '/about');
-  if (site.id !== 'hub' && site.id !== 'ltc' && site.id !== 'doge' && own.length >= 3) {
-    cols.splice(1, 1);
-    // Prefixed with the site id so resolveLink keeps them on this domain instead of sending them to the hub.
-    cols.unshift([site.chain, own.map(([href, label]) => [`/${site.id}${href}`, label] as [string, string])]);
-  }
+  const network: [string, string][] = [...CHAIN_SITE_IDS.filter((id) => id !== site.id).map((id) => [`/${id}`, SITES[id].name] as [string, string]), ...(site.id === 'hub' ? [] : ([['/', BRAND]] as [string, string][]))];
   const d = meta.donate ?? {};
   return (
     <footer class="foot">
@@ -256,6 +239,14 @@ function Footer(props: { meta: PageMeta }) {
             </nav>
           ))}
         </div>
+        <nav class="foot-net small" aria-label="ScryptScan network">
+          <span class="foot-h">Network</span>
+          {network.map(([href, label]) => (
+            <a href={href} data-root>
+              {label}
+            </a>
+          ))}
+        </nav>
         <nav class="foot-legal small" aria-label="Legal and status">
           {TRUST_LINKS.map(([href, label]) => (
             <a href={href} data-hub>
@@ -314,6 +305,7 @@ export function Layout(props: { meta: PageMeta; children: Child }) {
     ['/graphs', 'Charts'],
     ...(C.id === 'ltc' ? ([['/mweb', 'MWEB']] as [string, string][]) : []),
     ['/tools', 'Tools'],
+    ['/learn', 'Guides'],
     ['/api', `${C.ticker} API`],
     ['/pricing', 'API Pro', true],
     ['/about', 'About', true],
@@ -409,6 +401,9 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
                   <a href="/tracker" data-root>Payout tracker</a>
                 </div>
               </details>
+              <a href="/learn" class={meta.path.startsWith('/learn') ? 'on' : ''}>
+                Learn
+              </a>
               <a href="/wallet/" data-root>
                 Wallet
               </a>

@@ -35,6 +35,9 @@ import { headHandlers, nonce, secure } from './lib/security';
 import { markBody, INK } from './lib/marks';
 import { BrandPage, ContactPage, PrivacyPage, StatusPage, TermsPage, humansTxt, securityTxt } from './views/trust';
 import { NotFoundCard, RetryCard } from './views/ui';
+import { edgeSwr } from './lib/seo';
+import { seoFiles } from './sitemap';
+import { guideRoute } from './views/learn';
 
 export interface RootEnv extends Omit<Env, 'DB'> {
   DB_LTC: D1Database;
@@ -326,16 +329,9 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   if (MINING_PATHS.includes(p)) return miningRoute(p, url, { db: env.DB_LTC, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
   const site = await siteFetch(req, env, ctx, p);
   if (site) return site;
-  if (p === '/robots.txt') {
-    return new Response(`User-agent: *\nAllow: /\nDisallow: /search\nDisallow: /pay/\nDisallow: /pricing/checkout\nDisallow: /admin/\nDisallow: /api/key\nSitemap: ${root(env)}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
-  }
-  if (p === '/sitemap-site.xml') {
-    const urls = ['/', '/about', '/developers', '/pricing', '/mcp', '/advertise', '/widgets', ...MINING_PATHS, ...TRUST_PATHS].map((u) => `<url><loc>${root(env)}${u}</loc></url>`).join('');
-    return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, { headers: { 'content-type': 'application/xml' } });
-  }
-  if (p === '/sitemap.xml') {
-    const items = [`${root(env)}/sitemap-site.xml`].map((u) => `<sitemap><loc>${u}</loc></sitemap>`).join('');
-    return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${items}</sitemapindex>`, { headers: { 'content-type': 'application/xml' } });
+  if (p === '/learn' || p.startsWith('/learn/')) {
+    const g = guideRoute('hub', p);
+    if (g) return hubPage(env, p, g.title, g.body, { description: g.description, jsonld: g.jsonld, crumbs: g.crumbs });
   }
   return null;
 }
@@ -344,6 +340,8 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
 
 /** Hub pages every chain domain links to from its footer (and redirects to). */
 const TRUST_PATHS = ['/terms', '/privacy', '/contact', '/status', '/brand'];
+/** Hub-only pages: on a chain domain (or www / workers.dev for one) they redirect to the hub. */
+const HUB_ONLY_PATHS = new Set(['/developers', '/pricing', '/advertise', '/widgets', '/press', '/media', ...TRUST_PATHS]);
 
 /** Status report, edge cached for 30 seconds so a busy status page costs a handful of D1 reads. */
 async function getStatus(env: RootEnv, ctx: ExecutionContext): Promise<StatusReport> {
@@ -620,7 +618,7 @@ async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: Execution
   if (p === '/mcp' || p === '/mcp/') return mcpFetch(req, env, ctx);
   if (p === '/api/key') return (await siteFetch(req, env, ctx, p))!;
   if (p === '/api/v1/status') return statusApi(env, ctx);
-  if (TRUST_PATHS.includes(p) || p === '/press') return permanent(originFrom('hub', url.hostname, url.port) + (p === '/press' ? '/brand' : p), req);
+  if (TRUST_PATHS.includes(p) || p === '/press' || p === '/media') return permanent(originFrom('hub', url.hostname, url.port) + (p === '/press' || p === '/media' ? '/brand' : p), req);
   if (p === '/developers' || p === '/pricing' || p.startsWith('/pricing/') || p.startsWith('/pay/') || p === '/advertise' || p === '/widgets') {
     return permanent(originFrom('hub', url.hostname, url.port) + p + url.search, req);
   }
@@ -644,30 +642,81 @@ async function chainRoute(site: Site, req: Request, env: RootEnv, ctx: Execution
 async function route(req: Request, env: RootEnv, ctx: ExecutionContext, url: URL, n: string): Promise<Response> {
   if (env.REDIRECT_TO) return redirectTo(`${env.REDIRECT_TO.replace(/\/$/, '')}${env.REDIRECT_COIN ? `/${env.REDIRECT_COIN}` : ''}`, req);
   const m = siteForHost(url.hostname);
-  if (url.protocol === 'http:' && !/localhost$|^127\./.test(url.hostname)) {
-    const to = new URL(url);
-    to.protocol = 'https:';
-    return Response.redirect(to.toString(), 301);
-  }
   // Bellscoin / Pepecoin / Dingocoin data jobs (src/alts), on any host, behind ADMIN_TOKEN.
   if (url.pathname.startsWith('/admin/alts/')) return (await altsAdmin(req, env.DB_ALTS, env.ADMIN_TOKEN))!;
+  const local = /localhost$|^127\./.test(url.hostname);
   if (!m) {
     // workers.dev and other hosts: /mcp keeps answering so MCP clients set up with the old URL work.
     if (url.pathname === '/mcp') return mcpFetch(req, env, ctx);
-    return redirectTo(origin('hub'), req);
+    return permanent(finalUrl('hub', url), req);
   }
-  if (!m.canonical) return redirectTo(origin(m.site.id), req);
+  // www and plain http go straight to the final URL in one hop (no www -> apex -> chain domain chains).
+  if (!m.canonical || (url.protocol === 'http:' && !local)) return permanent(finalUrl(m.site.id, url), req);
   const known = wellKnown(url.pathname, url.host, env);
   if (known) return known;
+  const id = m.site.id;
   let res: Response;
   try {
-    res = m.site.id === 'hub' ? await hubRoute(req, env, ctx, url) : await chainRoute(m.site, req, env, ctx, url);
+    if (url.pathname === '/robots.txt' || url.pathname.startsWith('/sitemap')) {
+      const coin = id === 'ltc' || id === 'doge' ? id : null;
+      const files = await seoFiles(
+        id,
+        req,
+        { site: id, db: coin ? dbFor(env, coin) : undefined, ltc: env.DB_LTC, alts: env.DB_ALTS, ctx, inCoin: coin ? (fn) => asCoin(env, coin, () => fn()) : undefined },
+        local ? originFrom(id, url.hostname, url.port) : origin(id),
+      );
+      if (files) return files;
+    }
+    const build = () => (id === 'hub' ? hubRoute(req, env, ctx, url) : chainRoute(m.site, req, env, ctx, url));
+    const ttl = edgeTtl(id, url.pathname);
+    res = ttl ? await edgeSwr(req, ctx, { ttl, params: cacheParams(url) }, build) : await build();
   } catch (e) {
     const rid = requestId(req);
-    logEvent('unhandled', { request_id: rid, site: m.site.id, method: req.method, url: safeUrl(req.url), error: String(e), stack: e instanceof Error ? e.stack?.split('\n').slice(0, 5).join(' | ') : undefined }, 'error');
+    logEvent('unhandled', { request_id: rid, site: id, method: req.method, url: safeUrl(req.url), error: String(e), stack: e instanceof Error ? e.stack?.split('\n').slice(0, 5).join(' | ') : undefined }, 'error');
     res = errorPage(m.site, env, url, rid, url.pathname.startsWith('/api/') || url.pathname === '/mcp');
   }
   return rewrite(res, m.site, url, env, n);
+}
+
+/**
+ * Where a request on a non-canonical host (www, workers.dev, plain http) finally belongs, resolved in
+ * one step: hub paths for a chain domain go to the hub, /{coin}/... and the old Litecoin-only paths on
+ * the hub go to the chain domain. A trailing slash is dropped (the apps use strict routes).
+ */
+function finalUrl(id: SiteId, url: URL): string {
+  let path = url.pathname.length > 1 && !url.pathname.startsWith('/wallet/') ? url.pathname.replace(/\/+$/, '') : url.pathname;
+  if (!path) path = '/';
+  const to = (site: SiteId, p: string) => originFrom(site, url.hostname, url.port).replace(/^http:/, /localhost$|^127\./.test(url.hostname) ? 'http:' : 'https:') + p + url.search;
+  if (id === 'hub') {
+    const coin = siteOfPath(path);
+    if (coin) return to(coin, path.slice(coin.length + 1) || '/');
+    const first = path.slice(1).split('/')[0];
+    if (LEGACY_LTC.has(first) && path !== '/api/key') return to('ltc', path);
+    return to('hub', path);
+  }
+  if (HUB_ONLY_PATHS.has(path) || path.startsWith('/pricing/') || path.startsWith('/pay/')) return to('hub', path === '/press' || path === '/media' ? '/brand' : path);
+  return to(id, path);
+}
+
+/** Edge cache TTL (seconds) for list and static pages; 0 = build every time. Stale copies serve for 10x longer. */
+function edgeTtl(id: SiteId, p: string): number {
+  if (p.startsWith('/learn')) return 3600;
+  if (p === '/about' || p === '/api' || p === '/developers' || p === '/graphs') return 3600;
+  if (id === 'hub') return p === '/' ? 30 : MINING_PATHS.includes(p) ? 60 : 0;
+  if (id !== 'ltc' && id !== 'doge') return 0; // Bells, PEP and Dingo cache inside src/esplora
+  if (p === '/') return 30;
+  if (p === '/mempool' || p === '/blocks' || p === '/mweb/blocks') return 15;
+  if (p === '/rich-list' || p === '/labels' || p === '/flows' || p === '/mining/pools') return 120;
+  if (p === '/whales' || p === '/mining' || p === '/mweb' || p.startsWith('/graphs/')) return 60;
+  if (/^\/block\/\d{1,9}$/.test(p) || p.startsWith('/entity/')) return 60;
+  return 0;
+}
+
+/** Every query param except tracking ones, so ?page=2 and ?filter=x get their own cached copy. */
+function cacheParams(url: URL): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of url.searchParams) if (!/^(utm_|fbclid|gclid|ref$)/.test(k)) out[k] = v;
+  return out;
 }
 
 function permanent(to: string, req: Request): Response {
