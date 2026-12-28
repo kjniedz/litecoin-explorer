@@ -114,7 +114,8 @@ function perGh(s: AuxStat): number | null {
 
 export function MergeMiningPage(props: { dash: AuxDash }) {
   const { dash } = props;
-  const total = dash.coins.reduce((a, s) => a + (perGh(s) ?? 0), 0);
+  const paid = (id: AuxId) => !!(AUX_BY_ID[id].parent || AUX_BY_ID[id].bigPool);
+  const total = dash.coins.reduce((a, s) => a + (paid(s.id) ? (perGh(s) ?? 0) : 0), 0);
   const ltc = perGh(dash.coins.find((s) => s.id === 'ltc')!) ?? 0;
   return (
     <>
@@ -123,12 +124,12 @@ export function MergeMiningPage(props: { dash: AuxDash }) {
         <div class="kicker">Merge mining</div>
         <h1>The Scrypt merge-mining family</h1>
         <p class="lead">
-          One Scrypt miner pointed at Litecoin can earn up to nine more coins at the same time, with no extra power. Here is what each chain pays right now, how merge mining works and which pools actually pay the extra coins out.
+          One Scrypt miner pointed at Litecoin can earn several more coins at the same time, with no extra power. Here is what each chain pays right now, how merge mining works and which pools actually pay the extra coins out.
         </p>
       </section>
       <div class="mm-total">
         <div>
-          <span>All 10 chains, per GH/s</span>
+          <span>LTC plus big-pool aux coins, per GH/s</span>
           <strong>{money(total)}</strong> <span class="small">per day, before fees and power</span>
         </div>
         <div>
@@ -164,7 +165,7 @@ export function MergeMiningPage(props: { dash: AuxDash }) {
                     <td>
                       <strong>{coinLink(c)}</strong> <span class="muted small">{c.ticker}</span>
                     </td>
-                    <td>{c.parent ? <span class="chip">parent</span> : <span class="muted small">aux</span>}</td>
+                    <td>{c.parent ? <span class="chip">parent</span> : <span class="muted small">{c.bigPool ? 'aux' : 'aux, no big pool'}</span>}</td>
                     <td class="num r">{priceFmt(s.price)}</td>
                     <td class="num r">{diff(s.difficulty)}</td>
                     <td class="num r" title={s.rewardLive ? 'Read from the chain tip' : 'Documented subsidy, not read live'}>
@@ -182,7 +183,7 @@ export function MergeMiningPage(props: { dash: AuxDash }) {
         </div>
         <p class="muted small">
           Difficulty is the mean of the last 10 blocks where the chain API lists them (aux chain difficulty swings block to block). Per GH/s per day = 1 GH/s / (difficulty x 2^32) x 86,400 x block reward x price. * reward not read live, documented value shown. CraftCoin has no
-          public explorer we could find, so its difficulty is unknown and it is left out of totals. Prices: CoinGecko.
+          public explorer we could find, so its difficulty is unknown. Totals count only Litecoin and the aux coins a big pool still pays (aux, no big pool rows are left out). Prices: CoinGecko.
         </p>
         <p>
           <a class="btn" href="/calculator">Open the calculator</a> <a class="btn ghost" href="/tracker">Track your payouts</a>
@@ -237,8 +238,8 @@ export function MergeMiningPage(props: { dash: AuxDash }) {
 
 export const FAQ_MM: [string, string][] = [
   ['Does merge mining use more power?', 'No. The same hashes are checked against every chain, so a merge-mining rig uses exactly the power it would use mining Litecoin alone.'],
-  ['Which coins can a Litecoin miner merge-mine?', 'Dogecoin is the big one. F2Pool also merge-mines Bellscoin, Pepecoin, Dingocoin, Luckycoin, Junkcoin, Shibacoin, TrumPOW and CraftCoin with Litecoin, for ten chains in all.'],
-  ['Why did I not receive my Bellscoin or Pepecoin?', 'On F2Pool and Binance Pool, aux coins are only paid to a payout address set for that coin. Without one they are forfeited. Set an address for every coin you want, then track it on the payout tracker.'],
+  ['Which coins can a Litecoin miner merge-mine?', 'Dogecoin is the big one. F2Pool also pays Bellscoin, Pepecoin, Dingocoin, Luckycoin and, since December 2026, Soqucoin. Junkcoin, Shibacoin, TrumPOW and CraftCoin still accept merge-mined blocks, but F2Pool stopped paying them in July 2026, so few miners earn them today.'],
+  ['Why did I not receive my Bellscoin or Pepecoin?', 'On F2Pool, aux coins are only paid to a payout address set for that coin. Without one they are forfeited. Set an address for every coin you want, then track it on the payout tracker.'],
   ['Is merge mining worth it?', 'Dogecoin usually pays as much as Litecoin or more. The smaller aux coins add a little on top. Use the calculator with your own hashrate and power price to see the split.'],
 ];
 
@@ -267,7 +268,7 @@ function parseCalc(url: URL, dash: AuxDash): CalcIn {
   const rig = RIGS.find((r) => r.id === q.get('rig')) ?? (q.get('h') ? undefined : RIGS.find((r) => r.id === 'l7')!);
   const unit: 'mh' | 'gh' = rig ? (rig.hash < 1e9 ? 'mh' : 'gh') : q.get('u') === 'mh' ? 'mh' : 'gh';
   const hashInput = rig ? (unit === 'mh' ? rig.hash / 1e6 : rig.hash / 1e9) : num('h', 0, 0, 1e9);
-  const known = dash.coins.filter((s) => s.difficulty && s.reward).map((s) => s.id);
+  const known = dash.coins.filter((s) => s.difficulty && s.reward && (AUX_BY_ID[s.id].parent || AUX_BY_ID[s.id].bigPool)).map((s) => s.id);
   const picked = q.getAll('c').filter((c): c is AuxId => c in AUX_BY_ID);
   return {
     rig: rig?.id ?? '',
@@ -608,7 +609,7 @@ export function TrackerPage(props: { input: TrackIn; reports: AddrReport[]; dash
         <div class="grid-2">
           <Card title="Where to find your payout addresses">
             <p class="small">
-              In your pool's settings, under merged mining or payout addresses. F2Pool and Binance Pool need an address per coin or the aux coins are forfeited. ViaBTC credits them to your pool account instead, so there is no chain address to track. See{' '}
+              In your pool's settings, under merged mining or payout addresses. F2Pool needs an address per coin or the aux coins are forfeited. ViaBTC credits them to your pool account instead, so there is no chain address to track. See{' '}
               <a href="/merge-mining">which pools pay what</a>.
             </p>
           </Card>

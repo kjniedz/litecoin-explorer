@@ -38,15 +38,17 @@ export interface AuxCoin {
   /** Third-party explorer to link when we have none. */
   explorer?: string;
   parent?: boolean;
+  /** A major pool (F2Pool) pays this aux coin out today. Checked 2026-12-27. */
+  bigPool?: boolean;
 }
 
 export const AUX: AuxCoin[] = [
   { id: 'ltc', name: 'Litecoin', ticker: 'LTC', gecko: 'litecoin', blockSeconds: 150, reward: 6.25, fixedReward: (h) => 50 / 2 ** Math.floor(h / 840_000), source: { kind: 'esplora', base: 'https://litecoinspace.org/api' }, site: 'ltc', parent: true },
-  { id: 'doge', name: 'Dogecoin', ticker: 'DOGE', gecko: 'dogecoin', blockSeconds: 60, reward: 10_000, fixedReward: () => 10_000, source: { kind: 'esplora', base: 'https://doge-mainnet-api.nintondo.io' }, site: 'doge' },
-  { id: 'bells', name: 'Bellscoin', ticker: 'BELLS', gecko: 'bellscoin', blockSeconds: 60, reward: 2, source: { kind: 'esplora', base: 'https://bells-mainnet-api.nintondo.io' }, site: 'bells' },
-  { id: 'pep', name: 'Pepecoin', ticker: 'PEP', gecko: 'pepecoin-network', blockSeconds: 60, reward: 10_000, source: { kind: 'esplora', base: 'https://pepe-mainnet-api.nintondo.io' }, site: 'pep' },
-  { id: 'dingo', name: 'Dingocoin', ticker: 'DINGO', gecko: 'dingocoin', blockSeconds: 60, reward: 10_000, source: { kind: 'iquidus', base: 'https://explorer.dingocoin.com' }, site: 'dingo' },
-  { id: 'lky', name: 'Luckycoin', ticker: 'LKY', gecko: 'luckycoin', blockSeconds: 60, reward: 1.375, source: { kind: 'esplora', base: 'https://luckyscan.org/api' }, explorer: 'https://luckyscan.org/' },
+  { id: 'doge', name: 'Dogecoin', ticker: 'DOGE', gecko: 'dogecoin', blockSeconds: 60, reward: 10_000, fixedReward: () => 10_000, source: { kind: 'esplora', base: 'https://doge-mainnet-api.nintondo.io' }, site: 'doge', bigPool: true },
+  { id: 'bells', name: 'Bellscoin', ticker: 'BELLS', gecko: 'bellscoin', blockSeconds: 60, reward: 2, source: { kind: 'esplora', base: 'https://bells-mainnet-api.nintondo.io' }, site: 'bells', bigPool: true },
+  { id: 'pep', name: 'Pepecoin', ticker: 'PEP', gecko: 'pepecoin-network', blockSeconds: 60, reward: 10_000, source: { kind: 'esplora', base: 'https://pepe-mainnet-api.nintondo.io' }, site: 'pep', bigPool: true },
+  { id: 'dingo', name: 'Dingocoin', ticker: 'DINGO', gecko: 'dingocoin', blockSeconds: 60, reward: 10_000, source: { kind: 'iquidus', base: 'https://explorer.dingocoin.com' }, site: 'dingo', bigPool: true },
+  { id: 'lky', name: 'Luckycoin', ticker: 'LKY', gecko: 'luckycoin', blockSeconds: 60, reward: 1.375, source: { kind: 'esplora', base: 'https://luckyscan.org/api' }, explorer: 'https://luckyscan.org/', bigPool: true },
   { id: 'jkc', name: 'Junkcoin', ticker: 'JKC', gecko: 'junkcoin', blockSeconds: 60, reward: 3.125, source: { kind: 'iquidus', base: 'https://explorer.junk-coin.com' }, explorer: 'https://explorer.junk-coin.com/' },
   { id: 'shic', name: 'Shibacoin', ticker: 'SHIC', gecko: 'shibacoin', blockSeconds: 60, reward: 10_000, source: { kind: 'shic', base: 'https://explorer.shibapow.com/api/v1' }, explorer: 'https://explorer.shibapow.com/' },
   { id: 'trmp', name: 'TrumPOW', ticker: 'TRMP', gecko: 'trumpow', blockSeconds: 60, reward: 10_000, source: { kind: 'iquidus', base: 'https://explorer.trumpow.meme' }, explorer: 'https://explorer.trumpow.meme/' },
@@ -278,11 +280,11 @@ export interface PoolNote {
 }
 
 export const POOLS: PoolNote[] = [
-  { name: 'F2Pool', url: 'https://www.f2pool.com/', aux: 'Pays every aux coin it merge-mines (DOGE, BELLS, PEP, DINGO, LKY, JKC, SHIC, TRMP, CRC), but only to a payout address you set per coin. Aux coins mined while no address is set are forfeited.' },
-  { name: 'Binance Pool', url: 'https://pool.binance.com/', aux: 'Credits DOGE and other merge-mined coins to the Binance account. Aux coins without a supported payout are forfeited, so check which ones it credits.' },
+  { name: 'F2Pool', url: 'https://www.f2pool.com/', aux: 'Merge-mines DOGE, BELLS, PEP, DINGO, LKY and, since December 2026, Soqucoin (SOQ), paid only to a payout address you set per coin. Aux coins mined while no address is set are forfeited. It closed its JKC, CRC, SHIC and TRMP pools on 3 July 2026.' },
   { name: 'ViaBTC', url: 'https://www.viabtc.com/', aux: 'Credits merge-mined coins to the pool account automatically. You withdraw each coin from there.' },
   { name: 'LitecoinPool.org', url: 'https://www.litecoinpool.org/', aux: 'Keeps the smaller aux coins and pays a higher LTC plus DOGE PPS rate instead, so there is nothing extra to track.' },
   { name: 'Kryptex', url: 'https://pool.kryptex.com/', aux: 'Converts merge-mined coins to LTC automatically and pays in LTC.' },
+  // Binance Pool shut down on 10 November 2026, so it is no longer listed.
 ];
 
 // ---------- payout tracker ----------

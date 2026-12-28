@@ -4,6 +4,7 @@
 import type { Child } from 'hono/jsx';
 import { chainGuides } from '../guides/chain';
 import { inscriptionsGuide, litvmGuide, mergeMiningGuide, mwebGuide, scryptCoinsGuide } from '../guides/extra';
+import { scryptHistoryGuide } from '../guides/history';
 import { GUIDES_UPDATED, type Guide } from '../guides/types';
 import { articleLd, faqLd, registerPaths } from '../lib/seo';
 import { CHAIN_SITE_IDS, origin, SITES, type SiteId } from '../lib/sites';
@@ -32,7 +33,7 @@ export function guidesFor(site: SiteId): Guide[] {
       list = [litvmGuide()];
       break;
     default:
-      list = [mergeMiningGuide(), scryptCoinsGuide()];
+      list = [mergeMiningGuide(), scryptCoinsGuide(), scryptHistoryGuide()];
   }
   cache.set(site, list);
   return list;

@@ -182,7 +182,7 @@ export function mergeMiningGuide(): Guide {
     seoTitle: 'What Is Merge Mining? AuxPoW and the Scrypt Coins',
     description: 'Merge mining (AuxPoW) lets one Scrypt miner earn Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin at once with no extra power. How it works, its history and its trade-offs.',
     blurb: 'How one Scrypt miner earns Litecoin, Dogecoin and the aux coins at once.',
-    related: ['scrypt-coins'],
+    related: ['scrypt-coins', 'scrypt-history'],
     faq: [
       ['Does merge mining use more electricity?', 'No. The same hashes are checked against every chain, so a merge-mining rig uses exactly the power it would use mining Litecoin alone.'],
       ['Which coins are merge-mined with Litecoin?', 'Dogecoin is the largest. Bellscoin, Pepecoin, Dingocoin and several smaller Scrypt coins accept Litecoin merge-mined blocks too, depending on the pool.'],
@@ -249,7 +249,7 @@ export function scryptCoinsGuide(): Guide {
     seoTitle: 'Scrypt Coins Directory: Litecoin and Merge-Mined Chains',
     description: 'The main Scrypt proof of work coins in one table: Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin, with block time, reward schedule, merge-mining start and explorer links.',
     blurb: 'Litecoin and the chains merge-mined with it, side by side.',
-    related: ['what-is-merge-mining'],
+    related: ['what-is-merge-mining', 'scrypt-history'],
     body: () => (
       <>
         <p class="lead">
@@ -286,7 +286,7 @@ export function scryptCoinsGuide(): Guide {
         </p>
         <h2>Dogecoin</h2>
         <p>
-          Launched in December 2013 as a joke and became one of the most widely held coins. It began as a fork of Luckycoin, itself based on Litecoin, with random block rewards, then moved to fixed rewards and, from block 600,000, a permanent 10,000 DOGE per block. Explorer: <a href="/doge">DogecoinScan</a>.
+          Launched in December 2013 as a joke and became one of the most widely held coins. Billy Markus built it from his own Bellscoin code, which descends from Luckycoin, Junkcoin and Litecoin, with random block rewards, then moved to fixed rewards and, from block 600,000, a permanent 10,000 DOGE per block. Explorer: <a href="/doge">DogecoinScan</a>.
         </p>
         <h2>Bellscoin</h2>
         <p>
@@ -306,11 +306,11 @@ export function scryptCoinsGuide(): Guide {
         </p>
         <h2>Other merge-mined Scrypt coins</h2>
         <p>
-          Some pools also merge-mine Luckycoin, Junkcoin, Shibacoin, TrumPOW and CraftCoin alongside Litecoin. ScryptScan tracks their price and difficulty on the <a href="/merge-mining">merge-mining dashboard</a> but does not run explorers for them.
+          F2Pool also pays Luckycoin and, since December 2026, Soqucoin alongside Litecoin. Junkcoin, Shibacoin, TrumPOW and CraftCoin still accept merge-mined blocks but lost F2Pool support in July 2026. ScryptScan tracks their price and difficulty on the <a href="/merge-mining">merge-mining dashboard</a> but does not run explorers for them.
         </p>
         <h2>How these chains relate</h2>
         <p>
-          The family tree is short. Litecoin forked Bitcoin; Luckycoin forked Litecoin; Dogecoin forked Luckycoin; Pepecoin and Dingocoin forked Dogecoin Core; Bellscoin began on a 2013 codebase from the same lineage and later moved to a modern Bitcoin Core base. Shared ancestry is why their address formats overlap, why their explorers look alike and why one Scrypt ASIC can mine all of them at once. Each is still a separate chain with its own nodes, coins and history: coins never move between them on their own.
+          The family tree is short. Litecoin forked Bitcoin. The 2013 code runs from Litecoin to Junkcoin to Luckycoin to Bellscoin to Dogecoin, and Pepecoin and Dingocoin forked Dogecoin Core. Bellscoin later moved to a modern Bitcoin Core base. The <a href="/learn/scrypt-history">history of the Scrypt coins</a> has the dates. Shared ancestry is why their address formats overlap, why their explorers look alike and why one Scrypt ASIC can mine all of them at once. Each is still a separate chain with its own nodes, coins and history: coins never move between them on their own.
         </p>
         <h2>And LitVM</h2>
         <p>

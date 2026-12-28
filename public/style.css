@@ -1073,6 +1073,9 @@ span.key.flow-gap { background: var(--chip); border: 1px dashed var(--muted); }
   .sc-coins tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); }
   .sc-coins tr:last-child { border-bottom: 0; }
   .sc-coins td { display: block; padding: 0; border: 0; }
+  .sc-hist tr { grid-template-columns: 1fr 1fr; }
+  .sc-hist td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .sc-hist td[data-l]::before { content: attr(data-l) ' '; color: var(--muted); font-size: var(--fs-sm); }
   .sc-coins td:nth-child(4) { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-sm); margin-top: 2px; }
 }
 /* Status: the hub card spans the grid; every card keeps its status pill on the title row. */
