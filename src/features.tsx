@@ -22,6 +22,7 @@ import { amountSlug, CONVERT_AMOUNTS, DOGE_REWARD, fmtAmount, fmtUsd, ltcHalving
 import { coveredFrom, entityName, whaleDays, whaleMin, whalesOnDay, type WhaleRow } from './lib/whales';
 import { DecodeError, decodeTx } from './lib/txdecode';
 import type { PageMeta } from './views/layout';
+import { registerPaths } from './lib/seo';
 import {
   ConvertAmountPage,
   ConvertPage,
@@ -576,18 +577,36 @@ export function featurePages(app: Hono<AppEnv>, page: PageFn) {
 
   app.get('/mining/pool/:slug', async (c: C, next: Next) => (isDoge() ? c.redirect('/mining/pools', 302) : next()));
 
-  app.get('/graphs', async (c: C, next: Next) => {
-    if (!isDoge()) return next();
-    const chart = DAILY_GRAPHS.find((g) => g.id === c.req.query('chart'))?.id ?? DAILY_GRAPHS[0].id;
+  // One path per chart (/graphs/hashrate), like Litecoin; /graphs shows the first chart.
+  const dogeGraph = async (c: C, id: string | undefined) => {
+    const g = DAILY_GRAPHS.find((x) => x.id === id) ?? DAILY_GRAPHS[0];
     const rq = c.req.query('range');
     const range = (DAILY_RANGES as readonly string[]).includes(rq ?? '') ? rq! : '1y';
     const rows = await dailyRows(c.env.DB, DAILY_RANGE_DAYS[range]);
-    const g = DAILY_GRAPHS.find((x) => x.id === chart)!;
-    return page(c, `${COIN.name} ${g.name.toLowerCase()} chart`, <DailyGraphsPage chart={chart} range={range} rows={rows} />, {
-      description: `${COIN.name} ${g.name.toLowerCase()} history: ${g.text}`,
+    const path = id ? `/graphs/${g.id}` : '/graphs';
+    return page(c, id ? `${COIN.name} ${g.name} Chart: Daily History` : `${COIN.name} Charts: Price, Transactions, Hashrate and Supply`, <DailyGraphsPage chart={g.id} range={range} rows={rows} />, {
+      description: `${COIN.name} ${g.name.toLowerCase()} history: ${g.text} Free daily history with 90 day, 1 year and full ranges.`,
       noindex: range !== '1y',
-      crumbs: crumbs('Charts', '/graphs'),
+      canonical: path,
+      crumbs: id ? [...crumbs('Charts', '/graphs'), [g.name, `/${COIN.id}/graphs/${g.id}`]] : crumbs('Charts', '/graphs'),
     });
+  };
+
+  app.get('/graphs', async (c: C, next: Next) => {
+    if (!isDoge()) return next();
+    const old = DAILY_GRAPHS.find((g) => g.id === c.req.query('chart'));
+    if (old) {
+      const r = c.req.query('range');
+      return c.redirect(`/graphs/${old.id}${r && r !== '1y' && (DAILY_RANGES as readonly string[]).includes(r) ? `?range=${r}` : ''}`, 301);
+    }
+    return dogeGraph(c, undefined);
+  });
+
+  app.get('/graphs/:chart', async (c: C, next: Next) => {
+    if (!isDoge()) return next();
+    const id = c.req.param('chart');
+    if (!DAILY_GRAPHS.some((g) => g.id === id)) return c.notFound();
+    return dogeGraph(c, id);
   });
 
   // ---- tools ----
@@ -705,22 +724,30 @@ export function featureApi(api: Hono<AppEnv>) {
   api.get('/fees', async (c, next) => (isDoge() ? dogeFeesJson(c as unknown as C) : next()));
 }
 
-/** Sitemap paths for the pages above (per coin). */
-export async function featureSitemap(env: Env): Promise<string[]> {
-  const days = await whaleDays(env.DB, 90).catch(() => []);
+// Sitemap entries for the pages above (src/lib/seo.ts registry).
+registerPaths(['ltc', 'doge'], 'pages', ({ site }) => {
+  const ticker = site === 'ltc' ? 'ltc' : 'doge';
   return [
-    '/halving',
-    '/supply',
-    '/fees',
-    '/convert',
-    ...CONVERT_AMOUNTS[COIN.id].map((a) => `/convert/${amountSlug(a)}-${COIN.ticker.toLowerCase()}-to-usd`),
-    '/tools',
-    '/tools/decode-tx',
-    '/rich-list/distribution',
-    '/whales/archive',
-    ...days.map((d) => `/whales/${d.day}`),
-    ...(isDoge() ? ['/mining', '/mining/pools', ...DAILY_GRAPHS.map((g) => `/graphs?chart=${g.id}`)] : []),
+    { path: '/halving', changefreq: 'daily' as const },
+    { path: '/supply', changefreq: 'daily' as const },
+    { path: '/fees', changefreq: 'hourly' as const },
+    { path: '/convert', changefreq: 'daily' as const },
+    ...CONVERT_AMOUNTS[site as 'ltc' | 'doge'].map((a) => ({ path: `/convert/${amountSlug(a)}-${ticker}-to-usd`, changefreq: 'daily' as const })),
+    { path: '/tools', changefreq: 'monthly' as const },
+    { path: '/tools/decode-tx', changefreq: 'monthly' as const },
+    { path: '/rich-list/distribution', changefreq: 'daily' as const },
+    { path: '/whales/archive', changefreq: 'daily' as const },
+    ...(site === 'doge'
+      ? [{ path: '/mining', changefreq: 'hourly' as const }, { path: '/mining/pools', changefreq: 'daily' as const }, { path: '/graphs', changefreq: 'daily' as const }, ...DAILY_GRAPHS.map((g) => ({ path: `/graphs/${g.id}`, changefreq: 'daily' as const }))]
+      : []),
   ];
-}
+});
+
+// One page per UTC day with stored whale transfers (empty days are noindex and left out).
+registerPaths(['ltc', 'doge'], 'daily', async ({ db }) => {
+  if (!db) return [];
+  const days = await whaleDays(db, 400);
+  return days.filter((d) => d.n > 0).map((d) => ({ path: `/whales/${d.day}`, lastmod: d.day, changefreq: 'weekly' as const }));
+});
 
 export { edgeCached };

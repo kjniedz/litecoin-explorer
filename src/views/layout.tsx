@@ -166,9 +166,9 @@ function Footer(props: { meta: PageMeta }) {
   const own = (href: string) => (site.id === 'hub' ? href : `/${site.id}${href}`);
   const ownPages: [string, string][] =
     site.id === 'ltc'
-      ? [['/rich-list', 'Rich list'], ['/whales', 'Whale alerts'], ['/flows', 'Exchange flows'], ['/blocks', 'Blocks'], ['/fees', 'Fees'], ['/halving', 'Halving countdown'], ['/supply', 'Supply'], ['/mining', 'Mining'], ['/graphs', 'Charts'], ['/mweb', 'MWEB'], ['/labels', 'Address labels']]
+      ? [['/rich-list', 'Rich list'], ['/whales', 'Whale alerts'], ['/flows', 'Exchange flows'], ['/blocks', 'Blocks'], ['/mempool', 'Mempool'], ['/fees', 'Fees'], ['/halving', 'Halving countdown'], ['/supply', 'Supply'], ['/mining', 'Mining'], ['/graphs', 'Charts'], ['/mweb', 'MWEB'], ['/convert', 'LTC to USD'], ['/labels', 'Address labels']]
       : site.id === 'doge'
-        ? [['/rich-list', 'Rich list'], ['/whales', 'Whale alerts'], ['/flows', 'Exchange flows'], ['/blocks', 'Blocks'], ['/fees', 'Fees'], ['/supply', 'Supply'], ['/mining', 'Mining'], ['/graphs', 'Charts'], ['/labels', 'Address labels']]
+        ? [['/rich-list', 'Rich list'], ['/whales', 'Whale alerts'], ['/flows', 'Exchange flows'], ['/blocks', 'Blocks'], ['/mempool', 'Mempool'], ['/fees', 'Fees'], ['/halving', 'Does Dogecoin halve?'], ['/supply', 'Supply'], ['/mining', 'Mining'], ['/graphs', 'Charts'], ['/convert', 'DOGE to USD'], ['/labels', 'Address labels']]
         : site.id === 'hub'
           ? [['/merge-mining', 'Merge mining'], ['/calculator', 'Mining calculator'], ['/tracker', 'Payout tracker'], ['/learn/scrypt-coins', 'Scrypt coins'], ['/wallet/', `${BRAND} Wallet`]]
           : site.id === 'litvm'

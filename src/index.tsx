@@ -24,7 +24,7 @@ import { SITES, type SiteId } from './lib/sites';
 import { SiteAbout } from './views/soon';
 import { whaleRoutes } from './whales-routes';
 import { entityFlows, entityName, listWhales, relabelWhales, scanWhales } from './lib/whales';
-import { featureApi, featurePages, featureSitemap } from './features';
+import { featureApi, featurePages } from './features';
 import { syncDaily } from './lib/daily';
 import { EntityPage } from './views/features';
 import { MwebFlowsCard } from './views/mweb';

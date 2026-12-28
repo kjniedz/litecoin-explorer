@@ -24,6 +24,14 @@ registerPaths('hub', 'pages', () => [
   { path: '/pricing', changefreq: 'monthly' },
   { path: '/mcp', changefreq: 'monthly' },
   { path: '/about', changefreq: 'monthly' },
+  // Revenue and trust pages (hub only; chain domains redirect these here).
+  { path: '/advertise', changefreq: 'monthly' },
+  { path: '/widgets', changefreq: 'monthly' },
+  { path: '/status', changefreq: 'always' },
+  { path: '/terms', changefreq: 'yearly' },
+  { path: '/privacy', changefreq: 'yearly' },
+  { path: '/contact', changefreq: 'yearly' },
+  { path: '/brand', changefreq: 'yearly' },
 ]);
 
 registerPaths(['ltc', 'doge'], 'pages', ({ site }) => [
@@ -172,11 +180,11 @@ async function sitemapIndex(site: SiteId, deps: SeoDeps, base: string): Promise<
 
 const DISALLOW: Record<SiteId, string[]> = {
   hub: ['/search', '/pay/', '/pricing/checkout', '/admin/', '/api/'],
-  ltc: ['/search', '/admin', '/api/v1/', '/tx/push', '/labels/new'],
-  doge: ['/search', '/admin', '/api/v1/', '/labels/new'],
-  bells: ['/search', '/api/v1/'],
-  pep: ['/search', '/api/v1/'],
-  dingo: ['/search', '/api/v1/'],
+  ltc: ['/search', '/admin', '/api/v1/', '/tx/push', '/labels/new', '/embed/'],
+  doge: ['/search', '/admin', '/api/v1/', '/tx/push', '/labels/new', '/embed/'],
+  bells: ['/search', '/api/v1/', '/embed/'],
+  pep: ['/search', '/api/v1/', '/embed/'],
+  dingo: ['/search', '/api/v1/', '/embed/'],
   litvm: ['/notify'],
 };
 

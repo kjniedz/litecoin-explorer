@@ -785,7 +785,7 @@ export function DogeMiningPage(props: { d: DogeMiningData }) {
         }
         links={
           <>
-            <a href="/mining/pools">Pools</a> · <a href="/graphs?chart=hashrate">Hashrate chart</a> · <a href="/merge-mining" data-root>
+            <a href="/mining/pools">Pools</a> · <a href="/graphs/hashrate">Hashrate chart</a> · <a href="/merge-mining" data-root>
               Merge mining
             </a>{' '}
             · <a href="/calculator" data-root>Mining calculator</a>
@@ -793,8 +793,8 @@ export function DogeMiningPage(props: { d: DogeMiningData }) {
         }
       />
       <div class="tiles">
-        <StatTile label="Hashrate" value={hashrate(d.hashrate)} sub="24 hour estimate" href="/graphs?chart=hashrate" />
-        <StatTile label="Difficulty" value={compactNum(d.difficulty)} sub="retargets every block (DigiShield)" href="/graphs?chart=difficulty" />
+        <StatTile label="Hashrate" value={hashrate(d.hashrate)} sub="24 hour estimate" href="/graphs/hashrate" />
+        <StatTile label="Difficulty" value={compactNum(d.difficulty)} sub="retargets every block (DigiShield)" href="/graphs/difficulty" />
         <StatTile label="Block time" value={`${d.blockSeconds.toFixed(1)} s`} sub="target 60 s" />
         <StatTile label="Miner revenue per day" value={`${compactLtc(revenue * LITOSHI)} DOGE`} sub={d.price ? usd(revenue * d.price) : undefined} />
       </div>
@@ -968,12 +968,12 @@ export function DailyGraphsPage(props: { chart: string; range: string; rows: Dai
       </div>
       <nav class="tabs graph-tabs">
         {DAILY_GRAPHS.map((x) => (
-          <a href={`/graphs?chart=${x.id}`} class={x.id === g.id ? 'on' : ''}>
+          <a href={`/graphs/${x.id}`} class={x.id === g.id ? 'on' : ''}>
             {x.name}
           </a>
         ))}
       </nav>
-      <Card title={g.name} right={<RangeTabs ranges={DAILY_RANGES} on={props.range} href={(r) => `/graphs?chart=${g.id}${r === '1y' ? '' : `&range=${r}`}`} names={DAILY_RANGE_NAMES} />}>
+      <Card title={g.name} right={<RangeTabs ranges={DAILY_RANGES} on={props.range} href={(r) => `/graphs/${g.id}${r === '1y' ? '' : `?range=${r}`}`} names={DAILY_RANGE_NAMES} />}>
         <p class="muted small">
           {g.text}
           {last ? ` Latest: ${g.fmt(last[1])} (${new Date(last[0] * 1000).toISOString().slice(0, 10)}).` : ''}
