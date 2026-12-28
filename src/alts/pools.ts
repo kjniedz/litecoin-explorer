@@ -59,8 +59,84 @@ export function poolFromTag(tag: string): string {
   return UNKNOWN_POOL;
 }
 
+/** Solo services: the finder is paid the whole block directly. Checked before the pool list. */
+const SOLO_TAGS: [RegExp, string][] = [
+  [/mining-?dutch.{0,4}solo/i, 'Mining-Dutch solo'],
+  [/solopool\.org/i, 'solopool.org'],
+  [/solopool\.eu/i, 'solopool.eu'],
+  [/mysolopool/i, 'MySoloPool'],
+  [/zsolo/i, 'zSolo'],
+  [/solo\.?ckpool|ckpool/i, 'CKPool solo'],
+  [/solo/i, 'Solo pool'],
+];
+
+/** Pools litecoinspace.org and our own list do not know yet. Their blocks are not solo. */
+const EXTRA_POOLS: [RegExp, string][] = [
+  [/honest\.money/i, 'honest.money'],
+  [/stratumx/i, 'StratumX'],
+  [/poolmine\.xyz/i, 'PoolMine.xyz'],
+  [/nodestratum/i, 'nodeStratum'],
+  [/fenixpool/i, 'FenixPool'],
+  [/kraskuspool/i, 'KraskusPool'],
+  [/hashpoolpro/i, 'HashPoolPro'],
+  [/cyberpool/i, 'CyberPool'],
+  [/dwarfminer/i, 'DwarfMiner'],
+  [/hash2coin/i, 'hash2coin'],
+  [/miners\.science/i, 'miners.science'],
+  [/okminer/i, 'okminer'],
+  [/MinersMe/i, 'MinersMe'],
+  [/zergpool/i, 'zergpool'],
+  [/zpool/i, 'zpool'],
+  [/aikapool/i, 'AikaPool'],
+  [/rplant/i, 'rplant'],
+  [/dogegogo/i, 'dogegogo.com'],
+  [/spiderpool/i, 'Spiderpool'],
+  [/sbicrypto/i, 'SBI Crypto'],
+  [/hashspace/i, 'Hash Space'],
+  [/dxpool/i, 'DxPool'],
+  [/k1pool/i, 'K1Pool'],
+  [/molepool/i, 'molepool'],
+  [/sigmapool/i, 'Sigmapool'],
+  [/hash-?hut/i, 'hash-hut'],
+  [/btc\.com/i, 'BTC.com'],
+  [/lsoftware|ls-tech/i, 'LSoftware DMCC'],
+];
+
+export type Classified = { kind: 'solo'; via: string } | { kind: 'pool'; name: string } | { kind: 'unknown' };
+
+export function classify(tag: string): Classified {
+  for (const [re, via] of SOLO_TAGS) if (re.test(tag)) return { kind: 'solo', via };
+  const p = poolFromTag(tag);
+  if (p !== UNKNOWN_POOL) return { kind: 'pool', name: p };
+  for (const [re, name] of EXTRA_POOLS) if (re.test(tag)) return { kind: 'pool', name };
+  return { kind: 'unknown' };
+}
+
+/**
+ * The human part of a coinbase tag: slash-delimited names (/F2Pool/), domains (solopool.org) and words of
+ * six or more letters. Extranonce bytes that happen to be printable are dropped. Empty when nothing reads.
+ */
+export function cleanTag(tag: string | null | undefined): string {
+  if (!tag) return '';
+  const keep = tag
+    .split(' ')
+    .map((t) => {
+      const m = t.match(/\/[A-Za-z0-9.\-_ ]{3,}\/(-?[A-Za-z]+)?/) ?? t.match(/[A-Za-z0-9-]{2,}\.(com|org|net|io|eu|pro|money|science|xyz|cc|me|info)\b/i) ?? t.match(/[A-Za-z][A-Za-z0-9]{5,}/);
+      return m ? m[0] : '';
+    })
+    .filter((t) => t && !/^mm[A-Za-z0-9]{0,6}$/.test(t));
+  if (!keep.length) {
+    const words = tag.match(/[A-Za-z][A-Za-z ,.!']{7,}/);
+    if (!words) return '';
+    // "Made in USA, XBiV v": the words before a comma, when they are a phrase, drop the extranonce tail.
+    const head = words[0].split(',')[0].trim();
+    return (head.split(' ').length >= 2 ? head : words[0].trim().replace(/[ ,]+$/, '')).slice(0, 40);
+  }
+  return [...new Set(keep)].join(' ').slice(0, 40);
+}
+
 /** Printable runs of 3 or more characters, joined, at most 60 characters. */
-export function tagText(b: Uint8Array): string {
+export function tagText(b: Uint8Array, max = 60): string {
   const out: string[] = [];
   let cur = '';
   for (const c of b) {
@@ -71,7 +147,7 @@ export function tagText(b: Uint8Array): string {
     }
   }
   if (cur.length >= 3) out.push(cur);
-  return out.join(' ').slice(0, 60);
+  return out.join(' ').slice(0, max);
 }
 
 const hexBytes = (h: string) => {
@@ -114,6 +190,8 @@ interface Seen {
   pool: string;
   tag: string | null;
   version: number;
+  /** Whole readable parent coinbase text, for the solo registry. */
+  full: string | null;
 }
 
 async function tipOf(run: Run, s: WatchSrc): Promise<number> {
@@ -144,10 +222,11 @@ async function readBlock(run: Run, s: WatchSrc, height: number): Promise<Seen> {
     else raw = hexBytes(await run.get(`${s.base}/api/getblock?hash=${hash}`));
     ({ script, version, time } = parentCoinbase(raw));
   }
-  if (!script) return { height, time, pool: DIRECT, tag: null, version };
-  const tag = tagText(script);
-  const pool = poolFromTag(tag);
-  return { height, time, pool, tag: pool === UNKNOWN_POOL ? tag : null, version };
+  if (!script) return { height, time, pool: DIRECT, tag: null, version, full: null };
+  const tag = tagText(script, 120);
+  const c = classify(tag);
+  const pool = c.kind === 'pool' ? c.name : c.kind === 'solo' ? c.via : UNKNOWN_POOL;
+  return { height, time, pool, tag: c.kind === 'unknown' ? tag.slice(0, 60) : null, version, full: tag.slice(0, 100) || null };
 }
 
 /** Sample the newest blocks of every watched chain. Returns blocks stored per chain, or the error. */
@@ -177,6 +256,13 @@ export async function watchPools(db: D1Database, mkRun: () => Run): Promise<Reco
           const put = db.prepare('INSERT OR REPLACE INTO aux_blocks (chain, height, time, pool, tag) VALUES (?, ?, ?, ?, ?)');
           const stmts = seen.map((b) => put.bind(id, b.height, b.time, b.pool, b.tag));
           const v = seen[0];
+          // Solo registry: solo pool, unrecognised or mined directly (address not read for aux chains).
+          const solo = db.prepare('INSERT OR REPLACE INTO solo_blocks (chain, height, time, hash, address, tag, kind, via, reward) VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, NULL)');
+          for (const b of seen) {
+            const c = b.full ? classify(b.full) : null;
+            if (b.pool === DIRECT) stmts.push(solo.bind(id, b.height, b.time, null, 'unknown', 'Mined directly'));
+            else if (c && c.kind !== 'pool') stmts.push(solo.bind(id, b.height, b.time, b.full, c.kind, c.kind === 'solo' ? c.via : null));
+          }
           stmts.push(db.prepare('INSERT OR REPLACE INTO aux_chain_ids (chain, chain_id, version, height, at) VALUES (?, ?, ?, ?, ?)').bind(id, v.version >>> 16, v.version, v.height, Math.floor(Date.now() / 1000)));
           await db.batch(stmts);
         }
@@ -248,7 +334,7 @@ export async function poolShares(db: D1Database, days = 7): Promise<ChainPools[]
   const [rows, latest, tags] = await Promise.all([
     db.prepare('SELECT chain, pool, COUNT(*) AS blocks FROM aux_blocks WHERE time >= ? GROUP BY chain, pool').bind(since).all<{ chain: string; pool: string; blocks: number }>(),
     db.prepare('SELECT chain, MAX(time) AS t FROM aux_blocks GROUP BY chain').all<{ chain: string; t: number }>(),
-    db.prepare("SELECT chain, tag, COUNT(*) AS n FROM aux_blocks WHERE time >= ? AND tag IS NOT NULL GROUP BY chain, tag ORDER BY n DESC LIMIT 40").bind(since).all<{ chain: string; tag: string; n: number }>(),
+    db.prepare("SELECT chain, tag, COUNT(*) AS n FROM aux_blocks WHERE time >= ? AND tag IS NOT NULL AND chain != 'dgb' GROUP BY chain, tag ORDER BY n DESC LIMIT 40").bind(since).all<{ chain: string; tag: string; n: number }>(),
   ]).catch(() => [{ results: [] }, { results: [] }, { results: [] }] as never);
   return WATCH_IDS.map((chain) => {
     const mine = rows.results.filter((r) => r.chain === chain);

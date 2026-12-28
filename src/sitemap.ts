@@ -7,6 +7,8 @@ import { origin, type SiteId } from './lib/sites';
 import { GRAPHS } from './views/network';
 import { MINING_PATHS } from './views/mining-hub';
 import { DIRECTORY_PATHS } from './views/directory';
+import { SOLO_PATHS } from './views/solo';
+import { reserveSlugs } from './views/reserves';
 import { space } from './lib/space';
 import { collections } from './alts/data';
 
@@ -22,6 +24,9 @@ registerPaths('hub', 'pages', () => [
   { path: '/', lastmod: today(), changefreq: 'hourly', priority: 1 },
   ...MINING_PATHS.map((p) => ({ path: p, lastmod: today(), changefreq: 'daily' as const })),
   ...DIRECTORY_PATHS.map((p) => ({ path: p, lastmod: today(), changefreq: 'daily' as const })),
+  ...SOLO_PATHS.map((p) => ({ path: p, lastmod: today(), changefreq: 'daily' as const })),
+  { path: '/solo?chain=dgb', lastmod: today(), changefreq: 'daily' },
+  { path: '/reserves', lastmod: today(), changefreq: 'daily' },
   { path: '/developers', changefreq: 'monthly' },
   { path: '/pricing', changefreq: 'monthly' },
   { path: '/mcp', changefreq: 'monthly' },
@@ -35,6 +40,8 @@ registerPaths('hub', 'pages', () => [
   { path: '/contact', changefreq: 'yearly' },
   { path: '/brand', changefreq: 'yearly' },
 ]);
+
+registerPaths('hub', 'entities', async ({ ltc, doge }) => (doge ? (await reserveSlugs(ltc, doge)).map((s) => ({ path: `/reserves/${s}`, lastmod: today(), changefreq: 'daily' as const })) : []));
 
 registerPaths(['ltc', 'doge'], 'pages', ({ site }) => [
   { path: '/', lastmod: today(), changefreq: 'hourly', priority: 1 },

@@ -35,7 +35,7 @@ export interface PageMeta {
   hideSearch?: boolean; // the page has its own hero search (family site home pages)
 }
 
-const ASSET_V = '29';
+const ASSET_V = '30';
 const BRAND = 'ScryptScan';
 
 /**
@@ -174,7 +174,7 @@ function Footer(props: { meta: PageMeta }) {
       : site.id === 'doge'
         ? [['/rich-list', 'Rich list'], ['/whales', 'Whale alerts'], ['/flows', 'Exchange flows'], ['/blocks', 'Blocks'], ['/mempool', 'Mempool'], ['/fees', 'Fees'], ['/halving', 'Does Dogecoin halve?'], ['/supply', 'Supply'], ['/mining', 'Mining'], ['/graphs', 'Charts'], ['/convert', 'DOGE to USD'], ['/labels', 'Address labels']]
         : site.id === 'hub'
-          ? [['/merge-mining', 'Merge mining'], ['/calculator', 'Mining calculator'], ['/tracker', 'Payout tracker'], ['/pools', 'Pool watch'], ['/calendar', 'Coin calendar'], ['/auxpow-chain-ids', 'AuxPoW chain IDs'], ['/learn/scrypt-coins', 'Scrypt coins'], ['/wallet/', `${BRAND} Wallet`]]
+          ? [['/merge-mining', 'Merge mining'], ['/calculator', 'Mining calculator'], ['/tracker', 'Payout tracker'], ['/solo', 'Solo blocks'], ['/solo/odds', 'Solo odds'], ['/reserves', 'Exchange reserves'], ['/pools', 'Pool watch'], ['/calendar', 'Coin calendar'], ['/auxpow-chain-ids', 'AuxPoW chain IDs'], ['/learn/scrypt-coins', 'Scrypt coins'], ['/wallet/', `${BRAND} Wallet`]]
           : site.id === 'litvm'
             ? [['/', 'Dashboard'], ['/blocks', 'Latest blocks']]
             : (meta.nav ?? []).filter(([href]) => href !== '/about' && href !== '/');
@@ -395,14 +395,20 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
                   {(meta.coins ?? []).map((k) => (
                     <a href={k.url}>{SITES[k.id as SiteId]?.name ?? k.name}</a>
                   ))}
+                  <a href="/reserves" data-root>
+                    Exchange reserves
+                  </a>
                 </div>
               </details>
               <details class="more">
-                <summary class={['/merge-mining', '/calculator', '/tracker', '/pools', '/auxpow-chain-ids', '/calendar'].includes(meta.path) ? 'on' : ''}>Mining</summary>
+                <summary class={['/merge-mining', '/calculator', '/tracker', '/pools', '/auxpow-chain-ids', '/calendar', '/solo', '/solo/odds', '/digibyte-scrypt'].includes(meta.path) ? 'on' : ''}>Mining</summary>
                 <div class="more-menu">
                   <a href="/merge-mining" data-root>Merge mining</a>
                   <a href="/calculator" data-root>Calculator</a>
                   <a href="/tracker" data-root>Payout tracker</a>
+                  <a href="/solo" data-root>Solo blocks</a>
+                  <a href="/solo/odds" data-root>Solo odds</a>
+                  <a href="/digibyte-scrypt" data-root>DigiByte scrypt</a>
                   <a href="/pools" data-root>Pool watch</a>
                   <a href="/calendar" data-root>Coin calendar</a>
                   <a href="/auxpow-chain-ids" data-root>Chain IDs</a>

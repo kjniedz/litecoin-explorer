@@ -28,6 +28,8 @@ import './views/litvm';
 import { esploraSearchHits } from './esplora';
 import { miningRoute, MINING_PATHS } from './views/mining-hub';
 import { directoryRoute, DIRECTORY_PATHS } from './views/directory';
+import { isSoloPath, soloRouteFor } from './views/solo';
+import { isReservesPath, reservesRoute } from './views/reserves';
 import { altsAdmin, altsScheduled, ALTS_CRON, HOURLY_CRON } from './alts';
 import { altSummary } from './lib/hubtiles';
 import { auxPrice } from './lib/aux';
@@ -333,6 +335,8 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   if (trust) return trust;
   if (MINING_PATHS.includes(p)) return miningRoute(p, url, { db: env.DB_LTC, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
   if (DIRECTORY_PATHS.includes(p)) return directoryRoute(p, { ltc: env.DB_LTC, doge: env.DB_DOGE, alts: env.DB_ALTS, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
+  if (isSoloPath(p)) return soloRouteFor(p, url, { ltc: env.DB_LTC, alts: env.DB_ALTS, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
+  if (isReservesPath(p)) return reservesRoute(p, { ltc: env.DB_LTC, doge: env.DB_DOGE, ctx, render: (path, title, body, opts, status) => hubPage(env, path, title, body, opts, status) });
   const site = await siteFetch(req, env, ctx, p);
   if (site) return site;
   if (p === '/learn' || p.startsWith('/learn/')) {
@@ -704,7 +708,7 @@ async function route(req: Request, env: RootEnv, ctx: ExecutionContext, url: URL
       const files = await seoFiles(
         id,
         req,
-        { site: id, db: coin ? dbFor(env, coin) : undefined, ltc: env.DB_LTC, alts: env.DB_ALTS, ctx, inCoin: coin ? (fn) => asCoin(env, coin, () => fn()) : undefined },
+        { site: id, db: coin ? dbFor(env, coin) : undefined, ltc: env.DB_LTC, alts: env.DB_ALTS, doge: env.DB_DOGE, ctx, inCoin: coin ? (fn) => asCoin(env, coin, () => fn()) : undefined },
         local ? originFrom(id, url.hostname, url.port) : origin(id),
       );
       if (files) return files;
@@ -744,7 +748,7 @@ function finalUrl(id: SiteId, url: URL): string {
 function edgeTtl(id: SiteId, p: string): number {
   if (p.startsWith('/learn')) return 3600;
   if (p === '/about' || p === '/api' || p === '/developers' || p === '/graphs') return 3600;
-  if (id === 'hub') return p === '/' ? 30 : MINING_PATHS.includes(p) ? 60 : DIRECTORY_PATHS.includes(p) ? 300 : 0;
+  if (id === 'hub') return p === '/' ? 30 : MINING_PATHS.includes(p) ? 60 : DIRECTORY_PATHS.includes(p) || isSoloPath(p) || isReservesPath(p) ? 300 : 0;
   if (id !== 'ltc' && id !== 'doge') return 0; // Bells, PEP and Dingo cache inside src/esplora
   if (p === '/') return 30;
   if (p === '/mempool' || p === '/blocks' || p === '/mweb/blocks') return 15;

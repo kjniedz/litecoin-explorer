@@ -30,6 +30,7 @@ export interface SeoDeps {
   db?: D1Database; // the per-coin database on litecoinscan / dogecoinscan
   ltc: D1Database; // DB_LTC (shared tables: signups, kv, aux)
   alts: D1Database; // DB_ALTS
+  doge?: D1Database; // DB_DOGE, for hub pages that read both chains
   ctx: ExecutionContext;
   /** Runs fn inside the site's coin context (litecoinscan / dogecoinscan), for upstream helpers like space.*. */
   inCoin?: <T>(fn: () => Promise<T>) => Promise<T>;

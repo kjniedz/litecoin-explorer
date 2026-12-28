@@ -160,4 +160,9 @@ export const RATES: Record<string, [number, number]> = {
   'explorer.shibapow.com': [1, 1],
   'xplorer.soqu.org': [1, 1],
   'doge-mainnet-api.nintondo.io': [2, 2],
+  // Solo block registry (src/alts/solo.ts), hourly.
+  'digiexplorer.info': [3, 3],
+  'litecoinspace.org': [1, 1],
+  'api.coingecko.com': [1, 1],
+  'api.coinpaprika.com': [1, 1],
 };

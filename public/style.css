@@ -1123,3 +1123,47 @@ span.key.flow-gap { background: var(--chip); border: 1px dashed var(--muted); }
   .cal-tbl td:nth-child(3)::before { content: 'Block '; color: var(--muted); }
   .cal-tbl td:nth-child(4)::before { content: 'Left '; color: var(--muted); }
 }
+
+/* Solo blocks, odds and reserves (src/views/solo.tsx, src/views/reserves.tsx). */
+.tabs + .card, nav.tabs { margin-bottom: 14px; }
+.odds-form { align-items: end; }
+.odds-lead { margin: 4px 0 18px; padding: 16px 20px; border-left: 3px solid var(--accent); background: var(--panel); border-radius: 0 10px 10px 0; font-size: 1.08rem; line-height: 1.55; max-width: 80ch; }
+.odds-lead p { margin: 0; }
+.odds-tbl tr.odds-main td { background: var(--accent-soft); }
+@media (max-width: 560px) {
+  .solo-tbl thead, .odds-tbl thead, .res-tbl thead { display: none; }
+  .solo-tbl tr, .odds-tbl tr, .res-tbl tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+  .solo-tbl td, .odds-tbl td, .res-tbl td { display: block; padding: 0; border: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+  .solo-tbl td[data-l]::before, .odds-tbl td[data-l]::before, .res-tbl td[data-l]::before { content: attr(data-l); display: block; color: var(--muted); font-size: var(--fs-sm); }
+  .odds-tbl td:first-child, .res-tbl td[data-l="Exchange"] { grid-column: 1 / -1; }
+  .odds-tbl td:first-child::before, .res-tbl td[data-l="Exchange"]::before, .res-tbl td[data-l="#"] { display: none; }
+  .odds-tbl tr.odds-main td { background: none; }
+  .odds-tbl tr.odds-main { background: var(--accent-soft); border-radius: 8px; }
+}
+
+/* A block certificate: one printable sheet. */
+.cert { margin: 8px auto 18px; max-width: 760px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px; }
+.cert-in { border: 2px solid var(--accent); padding: 40px 36px 28px; text-align: center; }
+.cert-chain { margin: 0; color: var(--accent); font-weight: 600; letter-spacing: .02em; }
+.cert-h { margin: 6px 0 6px; font-size: clamp(2.1rem, 6vw, 3.4rem); line-height: 1.05; font-variant-numeric: tabular-nums; }
+.cert-line { margin: 0 0 26px; color: var(--muted); }
+.cert-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; text-align: left; max-width: 600px; margin: 0 auto; }
+.cert-kv dt { color: var(--muted); }
+.cert-kv dd { margin: 0; overflow-wrap: anywhere; }
+.cert-hash { font-size: .82rem; }
+.cert-foot { margin: 28px 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.cert-actions { max-width: 760px; margin: 0 auto; text-align: center; }
+@media (max-width: 560px) {
+  .cert-in { padding: 26px 16px 20px; }
+  .cert-kv { grid-template-columns: 1fr; gap: 2px; }
+  .cert-kv dd { margin-bottom: 8px; }
+}
+@media print {
+  header.top, footer.foot, .no-print, .crumbs, nav.crumbs { display: none !important; }
+  body { background: #fff; }
+  .cert { border: 0; max-width: none; margin: 0; }
+  .cert-in { border-color: #345d9d; }
+}
+.odds-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.odds-form label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; font-weight: 600; }
+.odds-form input, .odds-form select { font: inherit; font-weight: 400; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); min-width: 0; }
