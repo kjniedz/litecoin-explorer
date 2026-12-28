@@ -1213,6 +1213,8 @@ export function ApiPage(props: { base: string }) {
     ['/api/v1/entity/{slug}', 'All addresses for one entity.'],
     ['/api/v1/tx/{txid}', 'Transaction with labels attached to every input and output.'],
     ['/api/v1/stats', 'Network stats and rich list distribution.'],
+    ['/api/v1/supply/circulating', `Circulating supply as one plain-text number in whole ${C.ticker}, for listing sites and wallets. Also /api/v1/supply/total${C.id === 'ltc' ? ' and /api/v1/supply/max (the 84 million cap)' : ''}.`],
+    ['/rich-list.csv', 'The top 10,000 addresses as CSV. Also /api/v1/labels.csv and /api/v1/whales.csv?days=30. Free, no key needed.'],
     ['/api/v1/whales?type=inflow&limit=50', `Whale alert: confirmed transfers of ${WHALE_MIN[C.id].toLocaleString('en-US')}+ ${C.ticker}, newest first, with labelled sender and receiver and a type (inflow, outflow, internal, whale, unknown). Filter by type, min (whole ${C.ticker}) and entity; page with before={unix} or offset.`],
     ['/api/v1/flows?range=7d', 'Exchange inflow, outflow and net flow per hour (24h) or day (7d, 30d), and per exchange.'],
     ['/whales.xml', 'RSS feed of whale transfers. Takes the same type, min and entity filters.'],

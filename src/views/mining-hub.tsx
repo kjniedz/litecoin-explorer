@@ -730,7 +730,7 @@ export async function miningRoute(p: string, url: URL, deps: MiningDeps): Promis
   if (p === '/merge-mining') {
     const dash = await auxDash(deps.db, deps.ctx);
     return deps.render(p, 'Merge mining: Litecoin, Dogecoin and the Scrypt aux chains', <MergeMiningPage dash={dash} />, {
-      description: 'Live merge-mining dashboard for Litecoin and its aux chains DOGE, BELLS, PEP, DINGO, LKY, JKC, SHIC, TRMP and CRC: price, difficulty, block reward, earnings per GH/s and which pools pay aux coins.',
+      description: 'Live merge-mining dashboard for Litecoin and its aux chains (DOGE, BELLS, PEP, DINGO and more): price, difficulty, reward, earnings per GH/s and pools.',
       crumbs: [['Home', '/'], ['Merge mining', '/merge-mining']],
       jsonld: [{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: FAQ_MM.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) }],
     });
@@ -739,7 +739,7 @@ export async function miningRoute(p: string, url: URL, deps: MiningDeps): Promis
     const dash = await auxDash(deps.db, deps.ctx);
     const input = parseCalc(url, dash);
     return deps.render(p, 'Merge Mining Calculator: LTC, DOGE, BELLS, PEP and more', <CalculatorPage dash={dash} input={input} />, {
-      description: 'Scrypt merge mining profitability calculator: daily earnings in LTC, DOGE, BELLS, PEP, DINGO, LKY, JKC, SHIC and TRMP for an Antminer L9, L7, Elphapex DG1+ or any hashrate, after pool fee and electricity.',
+      description: 'Scrypt merge mining calculator: daily earnings in LTC, DOGE and every aux coin for an Antminer L9, L7, DG1+ or any hashrate, after pool fee and power.',
       crumbs: [['Home', '/'], ['Merge mining', '/merge-mining'], ['Calculator', '/calculator']],
       // Only the bare page is canonical; every hashrate combination is not a separate page.
       noindex: url.search.length > 0,

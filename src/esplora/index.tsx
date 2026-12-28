@@ -512,7 +512,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
     if (e instanceof NotFound) return notFound(site, c, deps, p, `Nothing on the ${c.name} chain matches that.`);
     const rid = requestId(req);
     logEvent('page_error', { request_id: rid, chain: c.id, path: p, error: String(e) }, 'error');
-    return page(
+    return busy(page(
       site,
       c,
       deps,
@@ -521,8 +521,16 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
       <RetryCard status={503} requestId={rid} retry={p + url.search} body={<>{site.name} reads {c.name} data from {c.sources}, and it did not answer in time. Nothing is wrong with your request; it usually clears within a minute.</>} />,
       { noindex: true },
       503,
-    );
+    ));
   }
+}
+
+/** Upstream outages: tell crawlers to come back (503 + Retry-After) and never cache the error. */
+function busy(res: Response): Response {
+  const out = new Response(res.body, res);
+  out.headers.set('retry-after', '120');
+  out.headers.set('cache-control', 'no-store');
+  return out;
 }
 
 function notFound(site: Site, c: ChainConf, deps: SiteDeps, p: string, body: string): Response {
@@ -548,7 +556,11 @@ async function search(c: ChainConf, site: Site, src: Source, deps: SiteDeps, q: 
 async function api(c: ChainConf, src: Source, p: string, q: URLSearchParams, ctx: Ctx, deps: SiteDeps): Promise<Response> {
   const chain = c.id as AltChain;
   try {
-    if (p === '/stats') return jsonRes({ chain: c.name, ticker: c.ticker, ...(await src.stats()) });
+    if (p === '/stats') {
+      // Same fallbacks as the home page: merge-mining price feed, and the tip block's difficulty.
+      const [st, px, tip] = await Promise.all([src.stats(), auxPrice(deps.db, ctx, chain).catch(() => null), src.blocks(undefined, 1).catch(() => [])]);
+      return jsonRes({ chain: c.name, ticker: c.ticker, ...st, difficulty: st.difficulty ?? tip[0]?.difficulty ?? null, priceUsd: st.priceUsd ?? px });
+    }
     if (p === '/richlist') {
       const pg = Math.max(1, Math.min(1000, Math.floor(Number(q.get('page'))) || 1));
       const [list, meta] = await Promise.all([richPage(deps, chain, pg), richMetaOf(deps, chain)]);
@@ -633,7 +645,7 @@ async function api(c: ChainConf, src: Source, p: string, q: URLSearchParams, ctx
     return jsonRes({ error: 'not found', docs: `${origin(c.id)}/api` }, 404);
   } catch (e) {
     if (e instanceof NotFound) return jsonRes({ error: 'not found' }, 404);
-    return jsonRes({ error: 'data source unavailable, try again shortly' }, 503);
+    return busy(jsonRes({ error: 'data source unavailable, try again shortly' }, 503));
   }
 }
 

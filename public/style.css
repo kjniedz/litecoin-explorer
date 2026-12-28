@@ -34,7 +34,7 @@
 :root[data-coin='bells'] { --accent: #b0452c; --accent-2: #d0613f; --accent-soft: #fbe9e4; }
 :root[data-theme='dark'][data-coin='bells'] { --accent: #ec7d5e; --accent-2: #f39a80; --accent-soft: #2e1a16; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light'])[data-coin='bells'] { --accent: #ec7d5e; --accent-2: #f39a80; --accent-soft: #2e1a16; } }
-:root[data-coin='pep'] { --accent: #2f8a46; --accent-2: #45a85d; --accent-soft: #e3f4e7; }
+:root[data-coin='pep'] { --accent: #24783a; --accent-2: #45a85d; --accent-soft: #e3f4e7; }
 :root[data-theme='dark'][data-coin='pep'] { --accent: #5cc479; --accent-2: #7fd696; --accent-soft: #14281b; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light'])[data-coin='pep'] { --accent: #5cc479; --accent-2: #7fd696; --accent-soft: #14281b; } }
 :root[data-coin='dingo'] { --accent: #0b7480; --accent-2: #119fae; --accent-soft: #e0f3f5; }
@@ -1087,3 +1087,7 @@ span.key.flow-gap { background: var(--chip); border: 1px dashed var(--muted); }
   .status-hub .status-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); column-gap: 24px; }
   .status-hub .status-list li { border-bottom: 0; border-top: 1px solid var(--line); padding: 10px 0; }
 }
+/* Tap targets of at least 24px on touch screens without changing the layout. */
+.card-r > a, .rail-r a { display: inline-block; padding: 4px 0; margin: -4px 0; }
+.mm-coins input[type='checkbox'] { width: 18px; height: 18px; margin: 0; }
+.mm-coins label { min-height: 28px; }

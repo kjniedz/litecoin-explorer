@@ -81,7 +81,7 @@ export const SITES: Record<SiteId, Site> = {
     word: 'Pepecoin',
     chain: 'Pepecoin',
     ticker: 'PEP',
-    accent: '#2f8a46',
+    accent: '#24783a',
     accent2: '#45a85d',
     owners: 'the Pepecoin project or any Pepecoin wallet',
     tagline: 'Pepecoin block explorer, addresses and merge-mining data.',

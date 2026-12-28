@@ -7,6 +7,7 @@ import { CATEGORIES } from './lib/types';
 import { broadcastTx, chain, NotFound, setBlockbooks, setBlockchairKey, setSoChainKey, type Tx } from './lib/chain';
 import { accessHeaders } from './lib/access';
 import { C as COIN, setCoin } from './lib/coin';
+import { LTC_MAX_SUPPLY } from './lib/econ';
 import { classify, isAddress, isTxid, normalizeAddress } from './lib/address';
 import { getStats, runScheduled, refreshRichList, refreshDeep, enrichAddresses, refreshStats } from './lib/jobs';
 import { mweb, sumBuckets } from './lib/mweb';
@@ -1192,14 +1193,34 @@ api.get('/tx/:id', async (c) => {
   }
 });
 
+// Plain-text supply numbers for listing sites and wallets (CoinGecko, CMC): one number, whole coins.
+const supplyText = (v: string) => new Response(v + '\n', { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' } });
+async function circulatingBase(c: C): Promise<bigint | null> {
+  const [s, raw] = await Promise.all([getStats(c.env, c.executionCtx), kvGet<string>(c.env.DB, 'supply:raw').then((r) => r?.v ?? null).catch(() => null)]);
+  return raw && /^\d+(\.\d+)?$/.test(raw) ? decimalToBase(raw) : s?.supply ? BigInt(Math.round(s.supply)) : null;
+}
+const baseText = (b: bigint) => `${b / 100_000_000n}.${(b % 100_000_000n).toString().padStart(8, '0')}`.replace(/\.?0+$/, '');
+api.get('/supply/circulating', async (c) => {
+  const b = await circulatingBase(c);
+  return b === null ? c.text('supply unavailable', 503, { 'retry-after': '60' }) : supplyText(baseText(b));
+});
+// Litecoin: what exists today (circulating) and the hard cap (max). Dogecoin has no cap: total = circulating.
+api.get('/supply/total', async (c) => {
+  const b = await circulatingBase(c);
+  return b === null ? c.text('supply unavailable', 503, { 'retry-after': '60' }) : supplyText(baseText(b));
+});
+api.get('/supply/max', (c) => (COIN.id === 'ltc' ? supplyText(baseText(BigInt(Math.round(LTC_MAX_SUPPLY)))) : c.text('Dogecoin has no maximum supply', 404)));
+
 api.get('/stats', async (c) => {
   // Sums split into whole coins and remainders so they stay exact: Dogecoin's top 10,000 hold more
   // koinu than a signed 64-bit integer (and far more than a JS number) can carry.
   const parts = [10, 100, 1000, 0].map((n) => (n ? `CASE WHEN rank <= ${n} THEN balance END` : 'balance'));
-  const [s, sums, raw] = await Promise.all([
+  const [s, sums, raw, tip] = await Promise.all([
     getStats(c.env, c.executionCtx),
     c.env.DB.prepare(`SELECT COUNT(*) AS n, ${parts.map((p, i) => `COALESCE(SUM((${p}) / 100000000), 0) AS w${i}, COALESCE(SUM((${p}) % 100000000), 0) AS f${i}`).join(', ')} FROM rich_list`).first<Record<string, number>>(),
     kvGet<string>(c.env.DB, 'supply:raw').then((r) => r?.v ?? null).catch(() => null),
+    // Network stats refresh every few minutes; the tip height comes live from the block source.
+    chain.tipHeight(c.executionCtx).catch(() => 0),
   ]);
   const base = (i: number) => BigInt(sums?.[`w${i}`] ?? 0) * 100_000_000n + BigInt(sums?.[`f${i}`] ?? 0);
   const coins = (b: bigint) => Number(b) / LITOSHI;
@@ -1210,6 +1231,7 @@ api.get('/stats', async (c) => {
   const supplyBase = raw && /^\d+(\.\d+)?$/.test(raw) ? decimalToBase(raw) : s?.supply ? BigInt(Math.round(s.supply)) : null;
   return c.json({
     ...s,
+    height: Math.max(tip, s?.height ?? 0) || null,
     supply: supplyBase === null ? null : unit(supplyBase),
     supply_coins: supplyBase === null ? null : coins(supplyBase),
     volume_24h: s ? unit(BigInt(Math.round(s.volume_24h || 0))) : null,
@@ -1338,8 +1360,11 @@ app.onError((err, c) => {
     if (c.req.path.startsWith('/api/')) return c.json({ error: 'malformed request body', request_id: id }, 400);
     return page(c, 'Bad request', <RetryCard status={400} title="That form could not be read" requestId={id} retry={u.pathname} body="The request body was malformed. Go back, check the form and send it again." />, { noindex: true }, 400);
   }
-  if (c.req.path.startsWith('/api/')) return c.json({ error: 'upstream or server error', request_id: id }, 502);
-  return page(c, 'Data source busy', <RetryCard status={502} requestId={id} retry={u.pathname + u.search} body={`The ${COIN.name} data source did not answer in time. Nothing is wrong with the page you asked for; try again in a few seconds.`} />, { noindex: true }, 502);
+  const busy = { 'retry-after': '120', 'cache-control': 'no-store' };
+  if (c.req.path.startsWith('/api/')) return c.json({ error: 'upstream or server error', request_id: id }, 503, busy);
+  c.header('retry-after', busy['retry-after']);
+  c.header('cache-control', busy['cache-control']);
+  return page(c, 'Data source busy', <RetryCard status={503} requestId={id} retry={u.pathname + u.search} body={`The ${COIN.name} data source did not answer in time. Nothing is wrong with the page you asked for; try again in a few seconds.`} />, { noindex: true }, 503);
 });
 
 /** The per-coin app. src/worker.tsx mounts it under /{coin} with that coin's env and context. */

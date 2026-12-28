@@ -59,7 +59,7 @@ const ACC: Record<SiteId, [string, string]> = {
   ltc: ['#345d9d', '#5b8ee0'],
   doge: ['#8a6d14', '#d9b84a'],
   bells: ['#b0452c', '#ec7d5e'],
-  pep: ['#2f8a46', '#5cc479'],
+  pep: ['#24783a', '#5cc479'],
   dingo: ['#0b7480', '#3cc4d2'],
   litvm: ['#5a4fcf', '#8c83f0'],
 };

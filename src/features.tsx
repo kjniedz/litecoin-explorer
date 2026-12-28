@@ -607,10 +607,12 @@ export function featurePages(app: Hono<AppEnv>, page: PageFn) {
     const rows = await dailyRows(c.env.DB, DAILY_RANGE_DAYS[range]);
     const path = id ? `/graphs/${g.id}` : '/graphs';
     return page(c, id ? `${COIN.name} ${g.name} Chart: Daily History` : `${COIN.name} Charts: Price, Transactions, Hashrate and Supply`, <DailyGraphsPage chart={g.id} range={range} rows={rows} />, {
-      description: `${COIN.name} ${g.name.toLowerCase()} history: ${g.text} Free daily history with 90 day, 1 year and full ranges.`,
+      description: id
+        ? `${COIN.name} ${g.name.toLowerCase()} history: ${g.text} Free daily history with 90 day, 1 year and full ranges.`
+        : `Free ${COIN.name} charts computed from the chain: daily price, transactions, transfer volume, fees, hashrate, difficulty and supply.`,
       noindex: range !== '1y',
       canonical: path,
-      crumbs: id ? [...crumbs('Charts', '/graphs'), [g.name, `/${COIN.id}/graphs/${g.id}`]] : crumbs('Charts', '/graphs'),
+      crumbs: id ? [...crumbs('Charts', '/graphs'), [g.name, `/graphs/${g.id}`]] : crumbs('Charts', '/graphs'),
     });
   };
 
@@ -640,20 +642,20 @@ export function featurePages(app: Hono<AppEnv>, page: PageFn) {
     }),
   );
 
-  const verifyMeta = { description: `Verify a signed ${COIN.name} message: check that a message was signed by the owner of a ${COIN.ticker} address. Works with ${COIN.name} Core and Electrum-style signatures. Nothing is stored.`, crumbs: crumbs('Verify message', '/tools/verify-message') };
+  const verifyMeta = () => ({ description: `Verify a signed ${COIN.name} message: check that a message was signed by the owner of a ${COIN.ticker} address. Works with ${COIN.name} Core and Electrum-style signatures. Nothing is stored.`, crumbs: crumbs('Verify message', '/tools/verify-message') });
 
-  app.get('/tools/verify-message', (c) => page(c, `Verify a Signed ${COIN.name} Message`, <VerifyMessagePage v={{ address: '', message: '', signature: '' }} />, verifyMeta));
+  app.get('/tools/verify-message', (c) => page(c, `Verify a Signed ${COIN.name} Message`, <VerifyMessagePage v={{ address: '', message: '', signature: '' }} />, verifyMeta()));
 
   app.post('/tools/verify-message', async (c) => {
     const form = await c.req.parseBody();
     const v: VerifyView = { address: String(form.address ?? '').trim().slice(0, 120), message: String(form.message ?? '').slice(0, 10_000), signature: String(form.signature ?? '').trim().slice(0, 200) };
     v.result = await verifyMessage(v.address, v.message, v.signature, COIN.id);
-    return page(c, `Verify a Signed ${COIN.name} Message`, <VerifyMessagePage v={v} />, { ...verifyMeta, noindex: true }, v.result.ok ? 200 : 400);
+    return page(c, `Verify a Signed ${COIN.name} Message`, <VerifyMessagePage v={v} />, { ...verifyMeta(), noindex: true }, v.result.ok ? 200 : 400);
   });
 
-  const decodeMeta = { description: `Decode a raw ${COIN.name} transaction from hex: inputs, outputs, addresses, amounts, size, fee and scripts. Nothing is stored or broadcast.`, crumbs: crumbs('Decode transaction', '/tools/decode-tx') };
+  const decodeMeta = () => ({ description: `Decode a raw ${COIN.name} transaction from hex: inputs, outputs, addresses, amounts, size, fee and scripts. Nothing is stored or broadcast.`, crumbs: crumbs('Decode transaction', '/tools/decode-tx') });
 
-  app.get('/tools/decode-tx', async (c) => page(c, `Decode a Raw ${COIN.name} Transaction`, <DecodeTxPage v={{ hex: '' }} price={0} />, decodeMeta));
+  app.get('/tools/decode-tx', async (c) => page(c, `Decode a Raw ${COIN.name} Transaction`, <DecodeTxPage v={{ hex: '' }} price={0} />, decodeMeta()));
 
   app.post('/tools/decode-tx', async (c) => {
     const form = await c.req.parseBody();
@@ -701,7 +703,7 @@ export function featurePages(app: Hono<AppEnv>, page: PageFn) {
         else if (v.prevouts.some((p) => p === null)) v.lookupNote = 'Some spent outputs were not found on chain (the parent may be unconfirmed or on another chain), so the fee is unknown.';
       }
     }
-    return page(c, `Decode a Raw ${COIN.name} Transaction`, <DecodeTxPage v={v} price={price} />, { ...decodeMeta, noindex: true }, status);
+    return page(c, `Decode a Raw ${COIN.name} Transaction`, <DecodeTxPage v={v} price={price} />, { ...decodeMeta(), noindex: true }, status);
   });
 
   // ---- rich list distribution ----

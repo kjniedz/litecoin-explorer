@@ -325,7 +325,7 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
         }),
       ),
     ]);
-    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} alts={alts} />, { jsonld: ORG_LD(env), title: 'Scrypt Chain Explorers: Litecoin, Dogecoin, Bellscoin, Pepecoin, Dingocoin' });
+    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} alts={alts} />, { jsonld: ORG_LD(env), title: 'Scrypt Explorers: Litecoin, Dogecoin and Merge-Mined Coins' });
   }
   if (p === '/search') return hubSearch(env, (url.searchParams.get('q') ?? '').trim(), ctx);
   const trust = await trustFetch(req, env, ctx, p);
@@ -440,7 +440,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
   if (p === '/about') {
     const faq = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) };
     return hubPage(env, p, 'About', <AboutPage donate={donate} />, {
-      description: 'ScryptScan runs a family of free explorers for Litecoin and the merge-mined Scrypt chains: LitecoinScan, DogecoinScan, BellscoinScan, PepecoinScan, DingocoinScan and LitVMScan, with rich lists, address labels, whale alerts, a free API and an MCP server.',
+      description: 'Free explorers for Litecoin and the merge-mined Scrypt chains, with rich lists, address labels, whale alerts, a free API and an MCP server. Independent, no tracking.',
       jsonld: [faq],
       crumbs: [['Home', '/'], ['About', '/about']],
     });
@@ -454,7 +454,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
   if (p === '/pricing' && req.method === 'GET') {
     const u = new URL(req.url);
     return hubPage(env, p, 'API pricing: Free, Hobby, Builder, Business and Data plans', <PricingPage pay={{ ltc: env.PAY_LTC, doge: env.PAY_DOGE }} plan={u.searchParams.get('plan') ?? undefined} note={interestNote(u)} />, {
-      description: `API plans for the ScryptScan Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin API: free at ${TIERS.free.perMin} requests a minute, paid plans from $${TIERS.hobby.usd![1]} a month with higher limits and commercial use. Paid in LTC or DOGE, no account.`,
+      description: `Scrypt chain API for Litecoin, Dogecoin and three more chains: free at ${TIERS.free.perMin} requests a minute, paid plans from $${TIERS.hobby.usd![1]} a month. Paid in LTC or DOGE, no account.`,
       crumbs: [['Home', '/'], ['Developers', '/developers'], ['Pricing', '/pricing']],
       noindex: u.search.length > 0,
     });
@@ -544,7 +544,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
   if (p === '/admin/signups') return signupsAdmin(req, env);
   if (p === '/advertise' && req.method === 'GET') {
     return hubPage(env, p, 'Advertise on Litecoin and Dogecoin explorers', <AdvertisePage email={env.ADVERTISE_EMAIL || undefined} note={interestNote(new URL(req.url), 'advertise')} />, {
-      description: 'Sponsor LitecoinScan, DogecoinScan, BellscoinScan, PepecoinScan or DingocoinScan: one clearly labelled sponsor per site, on home and address pages, with no tracking scripts. Placements and rate card.',
+      description: 'Sponsor a ScryptScan explorer: one clearly labelled sponsor per site, on home and address pages, with no tracking scripts. Placements, audience and rate card.',
       crumbs: [['Home', '/'], ['Advertise', '/advertise']],
       noindex: new URL(req.url).search.length > 0,
     });
