@@ -8,13 +8,13 @@ which already holds billing for every chain. Migration: `migrations/0009_revenue
 Defined once in `TIERS` (`src/lib/billing.ts`); the pricing page, developers page, terms, `/api/key` and the
 API gate read from it.
 
-| Plan     | $/month (3 mo, 12 mo) | Req/min | Daily cap      | Rows | Labels    | Commercial | CSV |
-|----------|-----------------------|---------|----------------|------|-----------|------------|-----|
-| Free     | 0                     | 60/IP   | 10,000 per IP  | 100  | 500       | no         | no  |
-| Hobby    | 9 (24, 79)            | 600     | none           | 1,000 | 5,000    | no         | no  |
-| Builder  | 29 (78, 249)          | 1,500   | none           | 2,500 | 10,000   | no         | no  |
-| Business | 99 (267, 849)         | 3,000   | none           | 5,000 | 25,000   | yes        | no  |
-| Data     | 299 (807, 2,549)      | 6,000   | none           | 10,000 | all     | yes        | yes |
+| Plan     | $/month (3 mo, 12 mo) | Req/min | Daily cap      | Rows | Labels    | Commercial |
+|----------|-----------------------|---------|----------------|------|-----------|------------|
+| Free     | 0                     | 60/IP   | 10,000 per IP  | 100  | 500       | no         |
+| Hobby    | 9 (24, 79)            | 600     | none           | 1,000 | 5,000    | no         |
+| Builder  | 29 (78, 249)          | 1,500   | none           | 2,500 | 10,000   | no         |
+| Business | 99 (267, 849)         | 3,000   | none           | 5,000 | 25,000   | yes        |
+| Data     | 299 (807, 2,549)      | 6,000   | none           | 10,000 | all     | yes        |
 
 - Per minute limits are Workers rate limiting bindings, one per tier (`wrangler.jsonc`: `RL_FREE` 4401,
   `RL_PRO` 4402 = Hobby, `RL_BUILDER` 4403, `RL_BUSINESS` 4404, `RL_DATA` 4405).
@@ -25,8 +25,9 @@ API gate read from it.
   reads `pro` as Hobby, so they keep working unchanged.
 - Renewing with a different plan converts the unused time at the two monthly prices (an upgrade does not
   buy a year of Business for one month's price).
-- Data plan CSV: `/api/v1/rich-list.csv`, `/api/v1/labels.csv`, `/api/v1/whales.csv?days=30` on
-  litecoinscan.com and dogecoinscan.com. Other plans get HTTP 403 with an upgrade link.
+- CSV exports are free for everyone and never sold (Kyle's call, 2026-12-27): `/rich-list.csv`,
+  `/api/v1/rich-list.csv`, `/api/v1/labels.csv`, `/api/v1/whales.csv?days=30` on litecoinscan.com and
+  dogecoinscan.com. Edge cached 10 minutes; normal API rate limits apply.
 - Admin: `POST /admin/keys?months=12&plan=business&note=...` with `x-admin-token` mints a key.
 
 ## Invoices and receipts

@@ -3,6 +3,7 @@
 // Built from the shared design system in ui.tsx and charts.tsx.
 import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
+import { inlineScript } from '../lib/security';
 import { C } from '../lib/coin';
 import type { Block } from '../lib/chain';
 import type { Label } from '../lib/types';
@@ -517,7 +518,7 @@ export function FeesPage(props: { d: FeesData; faq: Faq[] }) {
                     <td class="r">{num(b.txs)}</td>
                     <td class="r">{b.median === null ? <span class="muted">-</span> : `${rateStr(b.median)} ${u}`}</td>
                     <td class="r hide-s">{b.p10 === null || b.p90 === null ? <span class="muted">-</span> : `${rateStr(b.p10)} to ${rateStr(b.p90)}`}</td>
-                    <td class="r hide-s">{b.fees === null ? <span class="muted">-</span> : <Amount lit={b.fees} unit={false} />}</td>
+                    <td class="r hide-s">{b.fees === null ? <span class="muted">-</span> : <Amount lit={b.fees} unit={false} dp={5} />}</td>
                   </tr>
                 ))}
               </tbody>
@@ -836,7 +837,7 @@ export function DogeMiningPage(props: { d: DogeMiningData }) {
                   </td>
                   <td class="r">{num(b.tx_count)}</td>
                   <td class="r hide-s">{bytes(b.size)}</td>
-                  <td class="r">{b.extras?.reward ? <Amount lit={b.extras.reward} unit={false} /> : '10,000'}</td>
+                  <td class="r"><Amount lit={b.extras?.reward || 10_000 * LITOSHI} unit={false} dp={2} /></td>
                   <td class="r hide-s">{compactNum(b.difficulty)}</td>
                 </tr>
               ))}
@@ -1573,7 +1574,8 @@ export function EntityPage(props: {
 
 /** Small client helpers for the countdown and converter (progressive enhancement over the server render). */
 export const FEATURE_SCRIPT = raw(
-  '<script>(function(){' +
+  inlineScript(
+  '(function(){' +
     "var c=document.querySelector('[data-countdown]');" +
     "if(c){var e=+c.getAttribute('data-countdown');var t=function(){var s=Math.max(0,e-Math.floor(Date.now()/1000));var v={d:Math.floor(s/86400),h:Math.floor(s%86400/3600),m:Math.floor(s%3600/60),s:s%60};c.querySelectorAll('[data-cd]').forEach(function(x){var k=x.getAttribute('data-cd');x.textContent=k==='d'?v[k]:String(v[k]).padStart(2,'0')})};setInterval(t,1000)}" +
     "var f=document.querySelector('[data-convert]');" +
@@ -1582,5 +1584,6 @@ export const FEATURE_SCRIPT = raw(
     "q('coin').textContent=coin.toLocaleString('en-US',{maximumFractionDigits:8});q('base').textContent=Math.round(coin*1e8).toLocaleString('en-US')+' '+un;" +
     "q('usd').textContent='$'+usd.toLocaleString('en-US',{minimumFractionDigits:ab>=1?2:0,maximumFractionDigits:ab>=1?2:ab>=0.01?4:6})};" +
     "f.addEventListener('input',u);f.addEventListener('change',u)}" +
-    '})();</script>',
+    '})();',
+  ),
 );

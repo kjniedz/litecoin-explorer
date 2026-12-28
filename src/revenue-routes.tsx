@@ -1,5 +1,5 @@
 // Revenue routes on the per-coin app (Litecoin, Dogecoin): embeddable widgets, the address rank share
-// card, and the Data plan CSV exports under /api/v1. Registered from index.tsx before the API is mounted.
+// card, and the free CSV exports under /api/v1. Registered from index.tsx before the API is mounted.
 import type { Context, Hono } from 'hono';
 import type { AppEnv, Env, Label } from './lib/types';
 import { C as COIN } from './lib/coin';
@@ -7,7 +7,6 @@ import { getStats } from './lib/jobs';
 import { statsHistory, change24h } from './lib/history';
 import { HIDE_SCORE, labelsFor } from './lib/labels';
 import { listWhales, KINDS, entityName, whaleMin } from './lib/whales';
-import { limitsFor, TIERS } from './lib/billing';
 import { LITOSHI } from './lib/format';
 import { origin, type SiteId } from './lib/sites';
 import { cardResponse, edgeCached, embedHtml, embedLimit, embedResponse, fmtCoins, fmtUsd, ago, ListBody, parseCardPath, PriceBody, shortAddr, type RankData } from './embeds';
@@ -82,19 +81,15 @@ export function revenueRoutes(app: Hono<AppEnv>, api: Hono<AppEnv>) {
     }, []),
   );
 
-  // ---------- Data plan CSV exports ----------
+  // ---------- CSV exports (free for everyone, never sold) ----------
+  // Each file is built at most once per 10 minutes per edge; the API rate limits still apply per call.
 
-  const bulkOnly = (c: C): Response | null => {
-    if (limitsFor(c.env.API_PLAN).bulk) return null;
-    return c.json({ error: `CSV exports are part of the ${TIERS.data.name} plan.`, upgrade: 'https://scryptscan.com/pricing?plan=data' }, 403);
-  };
   const csv = (c: C, name: string, lines: string[]) =>
-    c.body(lines.join('\n') + '\n', 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${COIN.slug}-${name}.csv"`, 'cache-control': 'private, max-age=60' });
+    new Response(lines.join('\n') + '\n', { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${COIN.slug}-${name}.csv"`, 'cache-control': 'public, max-age=600' } });
+  const cached = (c: { req: { raw: Request }; executionCtx: { waitUntil(p: Promise<unknown>): void } }, make: () => Promise<Response>, keep: string[] = []) => edgeCached(c.req.raw, c.executionCtx, 600, make, keep);
   const q = (s: string | null | undefined) => `"${(s ?? '').replace(/"/g, '""')}"`;
 
-  api.get('/rich-list.csv', async (c) => {
-    const no = bulkOnly(c as unknown as C);
-    if (no) return no;
+  api.get('/rich-list.csv', (c) => cached(c, async () => {
     const { results } = await c.env.DB.prepare(
       'SELECT r.rank, r.address, r.balance, i.tx_count, i.first_seen, i.last_active FROM rich_list r LEFT JOIN address_info i ON i.address = r.address ORDER BY r.rank LIMIT 10000',
     ).all<{ rank: number; address: string; balance: number; tx_count: number | null; first_seen: number | null; last_active: number | null }>();
@@ -106,20 +101,16 @@ export function revenueRoutes(app: Hono<AppEnv>, api: Hono<AppEnv>) {
       lines.push([r.rank, r.address, (r.balance / LITOSHI).toFixed(8), r.balance, q(l?.name), l?.category ?? '', r.tx_count ?? '', iso(r.first_seen), iso(r.last_active)].join(','));
     }
     return csv(c as unknown as C, 'rich-list', lines);
-  });
+  }));
 
-  api.get('/labels.csv', async (c) => {
-    const no = bulkOnly(c as unknown as C);
-    if (no) return no;
+  api.get('/labels.csv', (c) => cached(c, async () => {
     const { results } = await c.env.DB.prepare(`SELECT * FROM labels WHERE status != 'hidden' AND score > ? ORDER BY updated_at DESC LIMIT 100000`).bind(HIDE_SCORE).all<Label>();
     const lines = ['id,address,name,category,entity,url,source,verified,score,created_at,updated_at'];
     for (const l of results) lines.push([l.id, l.address, q(l.name), l.category, q(l.entity), q(l.url), l.source, l.status === 'verified' ? 1 : 0, l.score, l.created_at, l.updated_at].join(','));
     return csv(c as unknown as C, 'labels', lines);
-  });
+  }));
 
-  api.get('/whales.csv', async (c) => {
-    const no = bulkOnly(c as unknown as C);
-    if (no) return no;
+  api.get('/whales.csv', (c) => cached(c, async () => {
     const days = Math.max(1, Math.min(90, Number(c.req.query('days')) || 30));
     const { results } = await c.env.DB.prepare('SELECT * FROM whale_tx WHERE time >= ? ORDER BY time DESC LIMIT 20000').bind(Math.floor(Date.now() / 1000) - days * 86400).all<{
       txid: string; height: number; time: number; amount: number; fee: number; usd: number | null; kind: string; from_addr: string | null; from_entity: string | null; from_name: string | null; to_addr: string | null; to_entity: string | null; to_name: string | null;
@@ -128,5 +119,5 @@ export function revenueRoutes(app: Hono<AppEnv>, api: Hono<AppEnv>) {
     for (const r of results)
       lines.push([new Date(r.time * 1000).toISOString(), r.height, r.txid, r.kind, (r.amount / LITOSHI).toFixed(8), r.usd === null ? '' : Math.round(r.usd), (r.fee / LITOSHI).toFixed(8), r.from_addr ?? '', r.from_entity ?? '', q(r.from_name), r.to_addr ?? '', r.to_entity ?? '', q(r.to_name)].join(','));
     return csv(c as unknown as C, `whales-${days}d`, lines);
-  });
+  }, ['days']));
 }

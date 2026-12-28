@@ -31,7 +31,7 @@ import { altsAdmin, altsScheduled, ALTS_CRON, HOURLY_CRON } from './alts';
 import { altSummary } from './lib/hubtiles';
 import { auxPrice } from './lib/aux';
 import { cronJob, flushHealth, hasPendingHealth, logEvent, readStatus, requestId, runProbes, safeUrl, statusJson, type StatusReport } from './lib/health';
-import { headHandlers, nonce, secure } from './lib/security';
+import { headHandlers, nonce, scriptHashes, secure } from './lib/security';
 import { markBody, INK } from './lib/marks';
 import { BrandPage, ContactPage, PrivacyPage, StatusPage, TermsPage, humansTxt, securityTxt } from './views/trust';
 import { NotFoundCard, RetryCard } from './views/ui';
@@ -142,10 +142,10 @@ function rewrite(res: Response, cur: Site, url: URL, env?: RootEnv, n?: string):
     .on('link[href]', new Linker('href', cur, url))
     .on('form[action]', new Linker('action', cur, url))
     .on('iframe[src]', new Linker('src', cur, url));
-  // Script nonce for the CSP, search engine verification metas and the analytics beacon.
+  // Search engine verification metas and the analytics beacon (which carries the CSP nonce).
   if (env && n) {
     const h = headHandlers(env as unknown as Record<string, unknown>, cur.id, n);
-    rw.on('script', h.script).on('head', h.head).on('body', h.body);
+    rw.on('head', h.head).on('body', h.body);
   }
   return rw.transform(res);
 }
@@ -454,7 +454,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
   if (p === '/pricing' && req.method === 'GET') {
     const u = new URL(req.url);
     return hubPage(env, p, 'API pricing: Free, Hobby, Builder, Business and Data plans', <PricingPage pay={{ ltc: env.PAY_LTC, doge: env.PAY_DOGE }} plan={u.searchParams.get('plan') ?? undefined} note={interestNote(u)} />, {
-      description: `API plans for the ScryptScan Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin API: free at ${TIERS.free.perMin} requests a minute, paid plans from $${TIERS.hobby.usd![1]} a month with higher limits, commercial use and CSV exports. Paid in LTC or DOGE, no account.`,
+      description: `API plans for the ScryptScan Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin API: free at ${TIERS.free.perMin} requests a minute, paid plans from $${TIERS.hobby.usd![1]} a month with higher limits and commercial use. Paid in LTC or DOGE, no account.`,
       crumbs: [['Home', '/'], ['Developers', '/developers'], ['Pricing', '/pricing']],
       noindex: u.search.length > 0,
     });
@@ -519,7 +519,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
   }
   if (p === '/api/key') {
     const key = keyFrom(req);
-    const pub = (t: (typeof TIERS)[Tier]) => ({ per_minute: t.perMin, per_day: t.perDay, rows: t.rows, labels: t.labels, mcp_per_minute: t.mcpPerMin, commercial: t.commercial, bulk_csv: t.bulk });
+    const pub = (t: (typeof TIERS)[Tier]) => ({ per_minute: t.perMin, per_day: t.perDay, rows: t.rows, labels: t.labels, mcp_per_minute: t.mcpPerMin, commercial: t.commercial, bulk_csv: true });
     if (!key) {
       const used = await usageToday(env.DB_LTC, await ipBucket(req, env.ADMIN_TOKEN));
       return Response.json({ plan: 'free', limits: pub(TIERS.free), used_today: used, upgrade: `${root(env)}/pricing` }, { headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
@@ -541,8 +541,9 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
     return Response.json(k);
   }
   if (p === '/admin/promo') return promoAdmin(req, env.DB_LTC, env.ADMIN_TOKEN);
+  if (p === '/admin/signups') return signupsAdmin(req, env);
   if (p === '/advertise' && req.method === 'GET') {
-    return hubPage(env, p, 'Advertise on Litecoin and Dogecoin explorers', <AdvertisePage email={env.ADVERTISE_EMAIL || undefined} note={interestNote(new URL(req.url))} />, {
+    return hubPage(env, p, 'Advertise on Litecoin and Dogecoin explorers', <AdvertisePage email={env.ADVERTISE_EMAIL || undefined} note={interestNote(new URL(req.url), 'advertise')} />, {
       description: 'Sponsor LitecoinScan, DogecoinScan, BellscoinScan, PepecoinScan or DingocoinScan: one clearly labelled sponsor per site, on home and address pages, with no tracking scripts. Placements and rate card.',
       crumbs: [['Home', '/'], ['Advertise', '/advertise']],
       noindex: new URL(req.url).search.length > 0,
@@ -557,7 +558,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
       noindex: chainId !== 'ltc',
     });
   }
-  if (p === '/interest' && req.method === 'POST') return interest(req, env);
+  if (p === '/interest' && req.method === 'POST') return interest(req, env, ctx);
   return null;
 }
 
@@ -565,7 +566,7 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i;
 const INTEREST_BACK: Record<string, string> = { alerts: '/pricing', advertise: '/advertise' };
 
 /** Interest capture for paid alerts and sponsor quotes, into the signups table (site = topic). */
-async function interest(req: Request, env: RootEnv): Promise<Response> {
+async function interest(req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response> {
   const f = await req.formData().catch(() => null);
   const topic = String(f?.get('topic') ?? '');
   const base = INTEREST_BACK[topic];
@@ -577,11 +578,46 @@ async function interest(req: Request, env: RootEnv): Promise<Response> {
   if (!EMAIL_RE.test(email)) return back('bad');
   const who = await clientHash(req, coinEnv(env, 'ltc'));
   if (!(await rateLimit(env.DB_LTC, `interest:${who}`, 10, 3600))) return back('retry');
-  const ok = await env.DB_LTC.prepare('INSERT INTO signups (email, site, created_at) VALUES (?, ?, ?) ON CONFLICT (email, site) DO NOTHING')
-    .bind(email, topic, Math.floor(Date.now() / 1000))
+  const note = topic === 'advertise' ? String(f?.get('note') ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000) || null : null;
+  const res = await env.DB_LTC.prepare('INSERT INTO signups (email, site, created_at, note) VALUES (?, ?, ?, ?) ON CONFLICT (email, site) DO UPDATE SET note = COALESCE(excluded.note, signups.note), created_at = excluded.created_at')
+    .bind(email, topic, Math.floor(Date.now() / 1000), note)
     .run()
-    .then(() => true, (e) => (console.error('interest', String(e)), false));
-  return back(ok ? 'ok' : 'retry');
+    .then((r) => r, (e) => (console.error('interest', String(e)), null));
+  if (res && topic === 'advertise') ctx.waitUntil(notifyLead(env, email, note));
+  return back(res ? 'ok' : 'retry');
+}
+
+/** Private Telegram ping for a new quote request. Off unless LEADS_TELEGRAM_CHAT_ID is set. */
+async function notifyLead(env: RootEnv, email: string, note: string | null): Promise<void> {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.LEADS_TELEGRAM_CHAT_ID) return;
+  const text = `New ScryptScan advertise request\n${email}${note ? `\n${note}` : ''}`;
+  await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chat_id: env.LEADS_TELEGRAM_CHAT_ID, text, link_preview_options: { is_disabled: true } }),
+    signal: AbortSignal.timeout(8000),
+  }).catch((e) => console.error('lead ping', String(e)));
+}
+
+/** GET /admin/signups?topic=advertise[&format=csv]: interest and launch list rows, newest first. */
+async function signupsAdmin(req: Request, env: RootEnv): Promise<Response> {
+  if (!env.ADMIN_TOKEN || req.headers.get('x-admin-token') !== env.ADMIN_TOKEN) return new Response('forbidden', { status: 403 });
+  if (req.method !== 'GET') return new Response('method not allowed', { status: 405, headers: { allow: 'GET' } });
+  const u = new URL(req.url);
+  const topic = u.searchParams.get('topic');
+  const { results } = await (topic
+    ? env.DB_LTC.prepare('SELECT email, site AS topic, created_at, note FROM signups WHERE site = ? ORDER BY created_at DESC LIMIT 5000').bind(topic)
+    : env.DB_LTC.prepare('SELECT email, site AS topic, created_at, note FROM signups ORDER BY created_at DESC LIMIT 5000')
+  ).all<{ email: string; topic: string; created_at: number; note: string | null }>();
+  const rows = results.map((r) => ({ ...r, created: new Date(r.created_at * 1000).toISOString() }));
+  if (u.searchParams.get('format') === 'csv') {
+    const q = (s: string | null) => `"${(s ?? '').replace(/"/g, '""')}"`;
+    const body = ['created,topic,email,note', ...rows.map((r) => [r.created, r.topic, q(r.email), q(r.note)].join(','))].join('\n') + '\n';
+    return new Response(body, { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store' } });
+  }
+  const counts: Record<string, number> = {};
+  for (const r of rows) counts[r.topic] = (counts[r.topic] ?? 0) + 1;
+  return Response.json({ counts, rows }, { headers: { 'cache-control': 'no-store' } });
 }
 
 function redirectTo(base: string, req: Request): Response {
@@ -733,7 +769,8 @@ export default {
     const url = new URL(req.url);
     const n = nonce();
     try {
-      return secure(await route(req, env, ctx, url, n), url, n);
+      const res = await route(req, env, ctx, url, n);
+      return secure(res, url, n, await scriptHashes());
     } finally {
       // Upstream health seen during this request (throttled; usually a no-op).
       if (hasPendingHealth() && env.DB_LTC) ctx.waitUntil(flushHealth(env.DB_LTC));

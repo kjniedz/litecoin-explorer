@@ -1,6 +1,6 @@
 // Response hardening and per-site head tags, applied in src/worker.tsx to every Worker response.
 //
-//   Security headers   CSP with a per-request script nonce, HSTS, nosniff, Referrer-Policy,
+//   Security headers   CSP (inline scripts allowed only by hash, the beacon by nonce), HSTS, nosniff, Referrer-Policy,
 //                      Permissions-Policy. Pages may only be framed under /embed/*.
 //   Head tags          Google Search Console and Bing Webmaster verification metas from
 //                      GSC_VERIFY_<SITE> / BING_VERIFY_<SITE> (SITE = HUB, LTC, DOGE, BELLS, PEP,
@@ -17,6 +17,29 @@ const INSC_HOSTS = ['https://bells-mainnet-content.nintondo.io', 'https://pepe-m
 const TURNSTILE = 'https://challenges.cloudflare.com';
 const BEACON_SRC = 'https://static.cloudflareinsights.com/beacon.min.js';
 
+// ---------- inline scripts allowed by hash ----------
+// Every inline script the templates render is registered here at module load (inlineScript), and the CSP
+// lists its sha256. Anything else inline, an injected script included, has no hash and does not run.
+const INLINE = new Set<string>();
+let hashes: Promise<string> | null = null;
+
+/** Register `js` as an allowed inline script and return the script tag for raw() output. */
+export function inlineScript(js: string): string {
+  INLINE.add(js);
+  hashes = null;
+  return `<script>${js}</script>`;
+}
+
+/** CSP source list of the registered inline script hashes, computed once per isolate. */
+export function scriptHashes(): Promise<string> {
+  return (hashes ??= Promise.all(
+    [...INLINE].map(async (js) => {
+      const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(js)));
+      return `'sha256-${btoa(String.fromCharCode(...d))}'`;
+    }),
+  ).then((a) => a.join(' ')));
+}
+
 export function nonce(): string {
   const b = new Uint8Array(16);
   crypto.getRandomValues(b);
@@ -31,11 +54,11 @@ function familyOrigins(host: string): string[] {
   return isLocal(host) ? [...o, 'http://localhost:*', 'http://*.localhost:*'] : o;
 }
 
-export function csp(opts: { nonce: string; host: string; embed: boolean }): string {
+export function csp(opts: { nonce: string; host: string; embed: boolean; hashes?: string }): string {
   const local = isLocal(opts.host);
   const d: [string, string][] = [
     ['default-src', "'self'"],
-    ['script-src', `'self' 'nonce-${opts.nonce}' ${TURNSTILE} https://static.cloudflareinsights.com`],
+    ['script-src', `'self' 'nonce-${opts.nonce}' ${opts.hashes ? opts.hashes + ' ' : ''}${TURNSTILE} https://static.cloudflareinsights.com`],
     ['style-src', "'self' 'unsafe-inline'"],
     ['img-src', "'self' data: blob: https:"],
     ['font-src', "'self' data:"],
@@ -57,12 +80,12 @@ export function csp(opts: { nonce: string; host: string; embed: boolean }): stri
 const PERMISSIONS = 'accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()';
 
 /** Add the security headers to a response (a fresh, mutable copy). */
-export function secure(res: Response, url: URL, n: string): Response {
+export function secure(res: Response, url: URL, n: string, hashes?: string): Response {
   const out = new Response(res.body, res);
   const h = out.headers;
   const embed = url.pathname.startsWith('/embed/');
   const html = (h.get('content-type') ?? '').includes('text/html');
-  h.set('content-security-policy', html ? csp({ nonce: n, host: url.hostname, embed }) : `default-src 'none'; frame-ancestors ${embed ? '*' : "'none'"}`);
+  h.set('content-security-policy', html ? csp({ nonce: n, host: url.hostname, embed, hashes }) : `default-src 'none'; frame-ancestors ${embed ? '*' : "'none'"}`);
   if (!embed) h.set('x-frame-options', 'DENY');
   h.set('x-content-type-options', 'nosniff');
   if (!h.has('referrer-policy')) h.set('referrer-policy', 'strict-origin-when-cross-origin');
@@ -94,12 +117,11 @@ export function beaconTag(env: TagEnv, id: SiteId, n: string): string {
   return t ? `<script defer src="${BEACON_SRC}" data-cf-beacon='${attr(JSON.stringify({ token: t }))}' nonce="${n}"></script>` : '';
 }
 
-/** HTMLRewriter handlers: nonce on every script, verification metas in head, beacon before </body>. */
+/** HTMLRewriter handlers: verification metas in head, beacon (with the nonce) before </body>. */
 export function headHandlers(env: TagEnv, id: SiteId, n: string) {
   const head = verifyTags(env, id);
   const beacon = beaconTag(env, id, n);
   return {
-    script: { element: (el: Element) => void el.setAttribute('nonce', n) },
     head: { element: (el: Element) => void (head ? el.append(head, { html: true }) : null) },
     body: { element: (el: Element) => void (beacon ? el.append(beacon, { html: true }) : null) },
   };

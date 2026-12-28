@@ -165,11 +165,6 @@ curl https://dogecoinscan.com/api/v1/address/DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke`
                   {n(TIERS.hobby.labels)} to the whole registry
                 </td>
               </tr>
-              <tr>
-                <td>CSV exports</td>
-                <td>No</td>
-                <td>Data plan</td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -185,7 +180,7 @@ curl https://dogecoinscan.com/api/v1/address/DEgDVFa2DoW1533dxeDVdTxQFhMzs1pMke`
 curl -H "Authorization: Bearer ssk_..." https://dogecoinscan.com/api/v1/labels?limit=5000
 curl -H "x-api-key: ssk_..." ${r}/api/key   # plan and expiry`}</pre>
         <p class="small muted">Over the limit you get HTTP 429 with a retry-after header (free calls also carry x-ratelimit-daily-remaining). An expired key gets HTTP 402 with a renewal link.</p>
-        <p class="small muted">Data plan keys can also download CSV files: <code>/api/v1/rich-list.csv</code>, <code>/api/v1/labels.csv</code> and <code>/api/v1/whales.csv?days=30</code> on litecoinscan.com and dogecoinscan.com.</p>
+        <p class="small muted">CSV files are free for everyone, with or without a key: <code>/api/v1/rich-list.csv</code>, <code>/api/v1/labels.csv</code> and <code>/api/v1/whales.csv?days=30</code> on litecoinscan.com and dogecoinscan.com.</p>
       </Card>
       <Card title="MCP server for AI agents">
         <p>
@@ -217,7 +212,6 @@ function TierTable() {
     ['Rich list and whale rows per call', (t) => n(t.rows), '10,000'],
     ['Labels per call', (t) => (t.labels >= 100_000 ? 'Whole registry' : n(t.labels)), 'Whole registry'],
     ['MCP requests per minute', (t) => n(t.mcpPerMin), 'Custom'],
-    ['CSV bulk exports', (t) => (t.bulk ? yes : no), yes],
     ['Commercial use', (t) => (t.commercial ? yes : no), yes],
     ['Support', (t) => (t.usd ? (t.commercial ? 'Priority, by email' : 'GitHub issues') : 'Community'), 'Dedicated, with an SLA'],
   ];
@@ -271,12 +265,12 @@ export function PricingPage(props: { pay: Partial<Record<PayCoin, string>>; erro
         <div class="kicker">API plans</div>
         <h1>API pricing</h1>
         <p class="lead">
-          The sites and the free API stay free. Paid plans are for apps, bots, research and businesses that need more: higher rate limits, no daily cap, bigger pages and CSV exports, on every chain in the family. Paid in {tickers || 'crypto'}, no account needed.
+          The sites and the free API stay free. Paid plans are for apps, bots, research and businesses that need more: higher rate limits, no daily cap and bigger pages, on every chain in the family. Paid in {tickers || 'crypto'}, no account needed.
         </p>
       </section>
       <TierTable />
       <p class="small muted rv-under">
-        Every plan covers Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin on one key. CSV exports cover the Litecoin and Dogecoin rich lists, labels and whale alerts. See the <a href="/terms">terms of use</a>.
+        Every plan covers Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin on one key. CSV exports of the Litecoin and Dogecoin rich lists, labels and whale alerts are free for everyone and not part of any plan. See the <a href="/terms">terms of use</a>.
       </p>
       <div class="narrow">
         <Card title="Buy or renew">
@@ -350,7 +344,7 @@ export function PricingPage(props: { pay: Partial<Record<PayCoin, string>>; erro
           </details>
           <details class="faq">
             <summary>Which plan do I need?</summary>
-            <p>Hobby suits a bot or a personal dashboard. Builder fits apps that poll several chains. Business is for commercial products: wallets, exchanges, trading tools and funds. Data adds the full 10,000 address rich list in one call and CSV exports of the rich lists, the label registry and whale alerts.</p>
+            <p>Hobby suits a bot or a personal dashboard. Builder fits apps that poll several chains. Business is for commercial products: wallets, exchanges, trading tools and funds. Data adds the full 10,000 address rich list and the whole label registry in one call.</p>
           </details>
           <details class="faq">
             <summary>What counts as commercial use?</summary>
@@ -403,7 +397,7 @@ export function receiptText(inv: Invoice, o: { root: string; keyExpires: number 
     `Key              ${inv.key_plain ? inv.key_plain.slice(0, 8) + '...' + inv.key_plain.slice(-4) : inv.key_id ? 'existing key' : '-'}`,
     `Key valid until  ${iso(o.keyExpires)}`,
     '',
-    `Limits           ${n(t.perMin)} requests a minute, ${n(t.rows)} rows per call${t.commercial ? ', commercial use' : ''}${t.bulk ? ', CSV exports' : ''}`,
+    `Limits           ${n(t.perMin)} requests a minute, ${n(t.rows)} rows per call${t.commercial ? ', commercial use' : ''}`,
     `Terms            ${o.root}/terms`,
     '',
     'Payments in cryptocurrency are final once confirmed. Keep this receipt with your records.',

@@ -26,7 +26,6 @@ export interface TierInfo {
   labels: number; // labels per call
   mcpPerMin: number;
   commercial: boolean; // commercial products may be built on the API service
-  bulk: boolean; // CSV bulk exports under /api/v1/*.csv
   binding: 'RL_FREE' | 'RL_PRO' | 'RL_BUILDER' | 'RL_BUSINESS' | 'RL_DATA';
   /** Price in USD by months paid. */
   usd: Record<number, number> | null;
@@ -34,11 +33,11 @@ export interface TierInfo {
 }
 
 export const TIERS: Record<Tier, TierInfo> = {
-  free: { name: 'Free', perMin: 60, perDay: 10_000, rows: 100, labels: 500, mcpPerMin: 120, commercial: false, bulk: false, binding: 'RL_FREE', usd: null, pitch: 'Try the API, small tools and personal dashboards.' },
-  hobby: { name: 'Hobby', perMin: 600, perDay: null, rows: 1_000, labels: 5_000, mcpPerMin: 600, commercial: false, bulk: false, binding: 'RL_PRO', usd: { 1: 9, 3: 24, 12: 79 }, pitch: 'Bots, side projects, research and open source.' },
-  builder: { name: 'Builder', perMin: 1_500, perDay: null, rows: 2_500, labels: 10_000, mcpPerMin: 1_500, commercial: false, bulk: false, binding: 'RL_BUILDER', usd: { 1: 29, 3: 78, 12: 249 }, pitch: 'Busy apps and dashboards that poll several chains.' },
-  business: { name: 'Business', perMin: 3_000, perDay: null, rows: 5_000, labels: 25_000, mcpPerMin: 3_000, commercial: true, bulk: false, binding: 'RL_BUSINESS', usd: { 1: 99, 3: 267, 12: 849 }, pitch: 'Commercial products, wallets, exchanges and funds.' },
-  data: { name: 'Data', perMin: 6_000, perDay: null, rows: 10_000, labels: 100_000, mcpPerMin: 6_000, commercial: true, bulk: true, binding: 'RL_DATA', usd: { 1: 299, 3: 807, 12: 2_549 }, pitch: 'Full rich lists, label and whale exports as CSV.' },
+  free: { name: 'Free', perMin: 60, perDay: 10_000, rows: 100, labels: 500, mcpPerMin: 120, commercial: false, binding: 'RL_FREE', usd: null, pitch: 'Try the API, small tools and personal dashboards.' },
+  hobby: { name: 'Hobby', perMin: 600, perDay: null, rows: 1_000, labels: 5_000, mcpPerMin: 600, commercial: false, binding: 'RL_PRO', usd: { 1: 9, 3: 24, 12: 79 }, pitch: 'Bots, side projects, research and open source.' },
+  builder: { name: 'Builder', perMin: 1_500, perDay: null, rows: 2_500, labels: 10_000, mcpPerMin: 1_500, commercial: false, binding: 'RL_BUILDER', usd: { 1: 29, 3: 78, 12: 249 }, pitch: 'Busy apps and dashboards that poll several chains.' },
+  business: { name: 'Business', perMin: 3_000, perDay: null, rows: 5_000, labels: 25_000, mcpPerMin: 3_000, commercial: true, binding: 'RL_BUSINESS', usd: { 1: 99, 3: 267, 12: 849 }, pitch: 'Commercial products, wallets, exchanges and funds.' },
+  data: { name: 'Data', perMin: 6_000, perDay: null, rows: 10_000, labels: 100_000, mcpPerMin: 6_000, commercial: true, binding: 'RL_DATA', usd: { 1: 299, 3: 807, 12: 2_549 }, pitch: 'The full 10,000 address rich list and the whole label registry in one call.' },
 };
 
 /** Old names kept for callers that only know free and paid: "pro" is the Hobby tier. */

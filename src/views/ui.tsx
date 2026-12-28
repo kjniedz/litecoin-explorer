@@ -9,8 +9,9 @@ import { raw } from 'hono/html';
 import { TimeChart } from './charts';
 import { qrSvg } from '../lib/qr';
 
-export function Amount(props: { lit: number; unit?: boolean; signed?: boolean; cls?: string }) {
-  const [w, f] = ltcParts(props.lit);
+/** A coin amount. `dp` fixes the decimals (rounded, zero padded) so a column of amounts lines up. */
+export function Amount(props: { lit: number; unit?: boolean; signed?: boolean; cls?: string; dp?: number }) {
+  const [w, f] = props.dp === undefined ? ltcParts(props.lit) : fixedParts(props.lit, props.dp);
   const sign = props.signed && props.lit > 0 ? '+' : '';
   return (
     <span class={`amt ${props.cls ?? ''}`}>
@@ -20,6 +21,12 @@ export function Amount(props: { lit: number; unit?: boolean; signed?: boolean; c
       {props.unit === false ? null : <span class="unit"> {C.ticker}</span>}
     </span>
   );
+}
+
+function fixedParts(lit: number, dp: number): [string, string] {
+  const step = 10 ** (8 - dp);
+  const [w, f] = ltcParts(Math.round(lit / step) * step);
+  return [w, dp > 0 ? '.' + (f.slice(1) + '0'.repeat(dp)).slice(0, dp) : ''];
 }
 
 export function Usd(props: { lit: number; price: number }) {

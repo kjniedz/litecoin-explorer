@@ -458,7 +458,7 @@ export function MinedBlocks(props: { blocks: Block[] }) {
               <td>
                 <Time ts={b.timestamp} />
               </td>
-              <td class="r">{b.extras?.reward !== undefined ? <Amount lit={b.extras.reward} unit={false} /> : ''}</td>
+              <td class="r">{b.extras?.reward !== undefined ? <Amount lit={b.extras.reward} unit={false} dp={4} /> : ''}</td>
               <td class="r hide-s">{num(b.tx_count)}</td>
             </tr>
           ))}
@@ -599,8 +599,8 @@ export function PoolPage(props: { d: PoolDetail; hr: Series | null; blocks: Bloc
                     <td>
                       <Time ts={b.timestamp} />
                     </td>
-                    <td class="r">{b.extras?.reward !== undefined ? <Amount lit={b.extras.reward} unit={false} /> : ''}</td>
-                    <td class="r hide-s">{b.extras?.totalFees !== undefined ? <Amount lit={b.extras.totalFees} unit={false} /> : ''}</td>
+                    <td class="r">{b.extras?.reward !== undefined ? <Amount lit={b.extras.reward} unit={false} dp={4} /> : ''}</td>
+                    <td class="r hide-s">{b.extras?.totalFees !== undefined ? <Amount lit={b.extras.totalFees} unit={false} dp={5} /> : ''}</td>
                     <td class="r hide-s">{num(b.tx_count)}</td>
                     <td class="r hide-m">{bytes(b.size)}</td>
                     <td class="r hide-m">{(b.extras as any)?.matchRate !== undefined && (b.extras as any)?.matchRate !== null ? pct((b.extras as any).matchRate, 0) : '-'}</td>

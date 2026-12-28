@@ -116,6 +116,14 @@ export function InterestForm(props: { topic: 'alerts' | 'advertise'; button: str
         Email
       </label>
       <input id={`interest-${props.topic}`} type="email" name="email" required placeholder="you@example.com" autocomplete="email" />
+      {props.topic === 'advertise' ? (
+        <>
+          <label class="sr-only" for="interest-note">
+            Sites, placement and dates
+          </label>
+          <textarea id="interest-note" name="note" rows={3} maxlength={1000} placeholder="Which sites, which placement, which dates (optional)"></textarea>
+        </>
+      ) : null}
       <input type="text" name="website" tabindex={-1} autocomplete="off" class="trap" aria-hidden="true" />
       <button class="btn" type="submit">
         {props.button}
@@ -125,9 +133,10 @@ export function InterestForm(props: { topic: 'alerts' | 'advertise'; button: str
   );
 }
 
-export function interestNote(url: URL): Child {
+export function interestNote(url: URL, topic: 'alerts' | 'advertise' = 'alerts'): Child {
   const v = url.searchParams.get('interest');
-  if (v === 'ok') return <p class="notice ok" role="status">Thanks, you are on the list.</p>;
+  if (v === 'ok')
+    return <p class="notice ok" role="status">{topic === 'advertise' ? 'Thanks, your request is in. We will reply by email with a quote and current traffic.' : 'Thanks, you are on the list.'}</p>;
   if (v === 'bad') return <p class="notice bad" role="alert">That email address does not look right. Please try again.</p>;
   if (v === 'retry') return <p class="notice bad" role="alert">We could not save that just now. Please try again in a minute.</p>;
   return null;

@@ -309,6 +309,7 @@ export function StatusPage(props: { r: StatusReport }) {
           const worst = list.some((s) => s.status === 'down') ? 'down' : list.some((s) => s.status === 'degraded') ? 'degraded' : list.every((s) => s.status === 'unknown') ? 'unknown' : 'ok';
           return (
             <Card
+              cls={id === 'hub' ? 'status-hub' : undefined}
               title={
                 <span class="status-site">
                   <Logo id={id} size={22} />

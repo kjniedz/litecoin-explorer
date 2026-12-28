@@ -988,6 +988,10 @@ span.key.flow-gap { background: var(--chip); border: 1px dashed var(--muted); }
 .rv-interest input[type='email'] { flex: 1 1 220px; min-width: 0; height: 38px; box-sizing: border-box; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
 .rv-interest .btn { height: 38px; box-sizing: border-box; }
 .rv-interest p { flex-basis: 100%; margin: 0; }
+.rv-interest textarea { flex-basis: 100%; order: 1; min-width: 0; box-sizing: border-box; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; resize: vertical; }
+.rv-interest:has(textarea) input[type='email'] { flex-basis: 100%; }
+.rv-interest:has(textarea) .btn { order: 2; }
+.rv-interest:has(textarea) p { order: 3; }
 .rv-tiers { margin: 0 0 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .rv-tiers .tbl { min-width: 860px; }
 .rv-tiers th[scope='row'] { text-align: left; font-weight: 500; color: var(--muted); white-space: nowrap; }
@@ -1062,3 +1066,24 @@ span.key.flow-gap { background: var(--chip); border: 1px dashed var(--muted); }
 }
 @media (max-width: 560px) { .sbars li:has(.sb-sub) { grid-template-columns: 132px 1fr 50px; } }
 .sb-name .sb-sub { display: block; font-size: .78rem; color: var(--muted); }
+
+/* Scrypt coins directory: one card per coin on phones, notes on their own full-width line. */
+@media (max-width: 560px) {
+  .sc-coins thead { display: none; }
+  .sc-coins tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+  .sc-coins tr:last-child { border-bottom: 0; }
+  .sc-coins td { display: block; padding: 0; border: 0; }
+  .sc-coins td:nth-child(4) { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-sm); margin-top: 2px; }
+}
+/* Status: the hub card spans the grid; every card keeps its status pill on the title row. */
+.status-grid .status-hub { grid-column: 1 / -1; }
+.status-grid .card-h { flex-wrap: nowrap; align-items: center; }
+.status-grid .card-h h2 { min-width: 0; }
+.status-grid .card-r { flex: none; }
+/* Converter: inputs, selects and the button share one height. */
+.convert-form input, .convert-form select, .convert-form .btn { height: 40px; box-sizing: border-box; }
+.convert-form select { padding-top: 0; padding-bottom: 0; }
+@media (min-width: 761px) {
+  .status-hub .status-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); column-gap: 24px; }
+  .status-hub .status-list li { border-bottom: 0; border-top: 1px solid var(--line); padding: 10px 0; }
+}

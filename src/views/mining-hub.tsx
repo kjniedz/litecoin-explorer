@@ -3,6 +3,7 @@
 // miningRoute() is the only entry point worker.tsx needs.
 import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
+import { inlineScript } from '../lib/security';
 import type { PageMeta } from './layout';
 import { Card } from './ui';
 import {
@@ -444,7 +445,7 @@ export function CalculatorPage(props: { dash: AuxDash; input: CalcIn }) {
         </Card>
       </div>
       {raw(`<script type="application/json" id="mm-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`)}
-      {raw(`<script>${CALC_JS}</script>`)}
+      {raw(CALC_SCRIPT)}
     </>
   );
 }
@@ -467,6 +468,7 @@ if(push){var q=new URLSearchParams(new FormData(f));history.replaceState(null,''
 f.addEventListener('input',function(e){if(e.target.name==='h'||e.target.name==='w'||e.target.name==='u')f.elements.rig.value='';run(true)});
 f.elements.rig.addEventListener('change',function(){var r=D.rigs.filter(function(x){return x.id===f.elements.rig.value})[0];if(r){var mh=r.h<1e9;f.elements.u.value=mh?'mh':'gh';f.elements.h.value=mh?r.h/1e6:r.h/1e9;f.elements.w.value=r.w}run(true)});
 })();`;
+const CALC_SCRIPT = inlineScript(CALC_JS);
 
 // ---------- /tracker ----------
 

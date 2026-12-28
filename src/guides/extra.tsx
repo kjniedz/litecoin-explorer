@@ -256,7 +256,7 @@ export function scryptCoinsGuide(): Guide {
           Scrypt is the proof of work algorithm Litecoin introduced in 2011. A family of coins grew around it, and today most of them are merge-mined with Litecoin. Here are the chains ScryptScan runs explorers for, with the parameters that set them apart.
         </p>
         <div class="table-wrap">
-          <table class="tbl">
+          <table class="tbl sc-coins">
             <thead>
               <tr>
                 <th>Coin</th>

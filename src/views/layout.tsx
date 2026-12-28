@@ -1,10 +1,14 @@
 import type { Child } from 'hono/jsx';
 import { C } from '../lib/coin';
 import { raw } from 'hono/html';
+import { inlineScript } from '../lib/security';
 import { absUrl, CHAIN_SITE_IDS, SITES, type SiteId } from '../lib/sites';
 import { MARK, MARK_COLOR } from '../lib/marks';
 import { NOINDEX } from '../lib/seo';
 import { topGuides } from './learn';
+
+/** Applies the saved theme before first paint. Allowed by its CSP hash. */
+const THEME_SCRIPT = inlineScript("try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}");
 
 export interface PageMeta {
   title: string;
@@ -31,7 +35,7 @@ export interface PageMeta {
   hideSearch?: boolean; // the page has its own hero search (family site home pages)
 }
 
-const ASSET_V = '25';
+const ASSET_V = '26';
 const BRAND = 'ScryptScan';
 
 /**
@@ -107,7 +111,7 @@ function Head(props: { meta: PageMeta; fullTitle: string; desc: string; coin: st
       <link rel="manifest" href={`/site${sfx}.webmanifest`} />
       {props.coin === 'litvm' ? null : <link rel="search" type="application/opensearchdescription+xml" title={brand} href={`/opensearch${sfx}.xml`} />}
       <link rel="stylesheet" href={`/style.css?v=${ASSET_V}`} />
-      {raw(`<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>`)}
+      {raw(THEME_SCRIPT)}
       <script src={`/app.js?v=${ASSET_V}`} defer></script>
       {ld.length ? raw(`<script type="application/ld+json">${JSON.stringify(ld.length === 1 ? ld[0] : ld).replace(/</g, '\\u003c')}</script>`) : null}
     </head>
