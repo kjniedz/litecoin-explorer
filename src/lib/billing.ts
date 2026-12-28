@@ -394,8 +394,7 @@ export async function checkInvoice(b: BillingEnv, inv: Invoice, force = false): 
   return inv;
 }
 
-/** Settle by a pasted txid. The unique amount tail ties a payment to one invoice, so the amount must match
- *  exactly, or overpay without matching any other invoice's amount. */
+/** Settle by a pasted txid. The unique amount tail ties a payment to one invoice, so the amount must match exactly. */
 export async function claimInvoice(b: BillingEnv, inv: Invoice, txid: string): Promise<{ inv: Invoice; error?: string }> {
   if (inv.status === 'paid') return { inv };
   if (!/^[0-9a-f]{64}$/.test(txid)) return { inv, error: 'A transaction id is 64 hex characters.' };
@@ -405,12 +404,12 @@ export async function claimInvoice(b: BillingEnv, inv: Invoice, txid: string): P
   if (!tx) return { inv, error: `Transaction not found on ${COIN_LABEL[inv.coin].name}.` };
   const paid = paysTo(tx, inv.address);
   if (!paid) return { inv, error: 'That transaction does not pay the invoice address.' };
+  // Exact amount only. The address is shared (it also takes donations), so the unique amount tail is
+  // the only thing tying a payment to this invoice; accepting overpays would let anyone claim them.
   if (paid !== inv.amount_sats) {
-    if (paid < inv.amount_sats) return { inv, error: `That transaction pays ${(paid / 1e8).toFixed(8)} ${COIN_LABEL[inv.coin].ticker}, less than the ${(inv.amount_sats / 1e8).toFixed(8).replace(/0+$/, '')} due.` };
-    const other = await b.db.prepare('SELECT 1 FROM invoices WHERE coin = ? AND amount_sats = ? AND id != ?').bind(inv.coin, paid, inv.id).first();
-    if (other) return { inv, error: 'That transaction matches a different invoice.' };
+    const need = (inv.amount_sats / 1e8).toFixed(8).replace(/0+$/, '');
+    return { inv, error: `That transaction pays ${(paid / 1e8).toFixed(8)} ${COIN_LABEL[inv.coin].ticker}, but this invoice needs exactly ${need}. If you sent a different amount, contact us with the txid.` };
   }
-  if (paid < inv.base_sats) return { inv, error: `That transaction pays ${(paid / 1e8).toFixed(8)} ${COIN_LABEL[inv.coin].ticker}, less than the ${(inv.base_sats / 1e8).toFixed(8).replace(/0+$/, '')} due.` };
   if (tx.status.confirmed && (tx.status.block_time ?? 0) < inv.created_at - 600) return { inv, error: 'That transaction is older than this invoice.' };
   if (!tx.status.confirmed) {
     await b.db.prepare('UPDATE invoices SET seen_txid = ? WHERE id = ?').bind(txid, inv.id).run();

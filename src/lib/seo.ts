@@ -180,7 +180,8 @@ const AT = 'x-edge-at';
  * Only 200 responses without cookies or no-store are kept.
  */
 export async function edgeSwr(req: Request, ctx: ExecutionContext, opts: { ttl: number; swr?: number; params?: Record<string, string | number | null> }, build: () => Promise<Response>): Promise<Response> {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return build();
+  // GET only: a HEAD response has no body, so caching it under the GET key would blank the page.
+  if (req.method !== 'GET') return build();
   const swr = opts.swr ?? opts.ttl * 10;
   const u = new URL(req.url);
   const k = new URL(u.origin + u.pathname);
