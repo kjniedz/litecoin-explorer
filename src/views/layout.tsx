@@ -31,7 +31,7 @@ export interface PageMeta {
   hideSearch?: boolean; // the page has its own hero search (family site home pages)
 }
 
-const ASSET_V = '24';
+const ASSET_V = '25';
 const BRAND = 'ScryptScan';
 
 /**
@@ -379,7 +379,7 @@ function HubLayout(props: { meta: PageMeta; children: Child }) {
               <Wordmark />
             </a>
             <form class="search" action="/search" method="get" role="search">
-              <input name="q" type="search" value={meta.q ?? ''} placeholder="Search any chain: address, tx, block or label" aria-label="Search all chains" autocomplete="off" spellcheck={false} />
+              <input name="q" type="search" value={meta.q ?? ''} placeholder="Search all chains: address, tx, block" aria-label="Search all chains" autocomplete="off" spellcheck={false} />
             </form>
             <nav class="nav" aria-label="Main">
               {(meta.coins ?? []).filter((k) => k.id === 'ltc' || k.id === 'doge').map((k) => (

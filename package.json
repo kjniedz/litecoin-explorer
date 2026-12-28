@@ -20,6 +20,7 @@
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@noble/curves": "^1.9.8",
     "hono": "^4.13.28",
     "qrcode-generator": "^1.5.2",
     "zod": "^4.6.7"

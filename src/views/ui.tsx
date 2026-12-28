@@ -372,7 +372,7 @@ export function SearchHero(props: { title: Child; lead?: Child; placeholder: str
 /** The same hero band without a search box (coming-soon and landing pages); children go under the lead. */
 export function HeroBand(props: { kicker?: Child; title: Child; lead?: Child; children?: Child }) {
   return (
-    <section class="search-hero">
+    <section class="search-hero hero-band">
       <div class="sh-in">
         {props.kicker ? <p class="sh-kicker">{props.kicker}</p> : null}
         <h1 class="sh-title">{props.title}</h1>

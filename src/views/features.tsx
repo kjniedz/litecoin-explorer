@@ -197,6 +197,12 @@ export function LtcHalvingPage(props: { d: LtcHalvingData; faq: Faq[] }) {
   );
 }
 
+/** 1000 -> 1K, 2500000 -> 2.5M: band edges, which are round numbers. */
+function shortAmt(n: number): string {
+  for (const [v, u] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']] as const) if (n >= v) return `${+(n / v).toFixed(2)}${u}`;
+  return fmtAmount(n);
+}
+
 function ordinal(n: number) {
   const s = ['th', 'st', 'nd', 'rd'];
   const v = n % 100;
@@ -345,7 +351,7 @@ export function SupplyPage(props: { d: SupplyData; faq: Faq[] }) {
       <div class="tiles">
         <StatTile label="Circulating" value={`${compactLtc(d.supply * LITOSHI)} ${tk()}`} sub={d.price ? `market cap ${usd(d.supply * d.price)}` : `at block ${num(d.tip)}`} />
         {d.max ? <StatTile label="Maximum supply" value={`${compactLtc(d.max * LITOSHI)} LTC`} sub={`${pctStr((d.supply / d.max) * 100)} mined`} /> : <StatTile label="Maximum supply" value="None" sub="10,000 DOGE per block forever" />}
-        <StatTile label="Issued per day" value={`${num(Math.round(d.perDay))} ${tk()}`} sub={d.price ? `${usd(d.perDay * d.price)} a day` : `${num(Math.round(86400 / d.blockSeconds))} blocks`} />
+        <StatTile label="Issued per day" value={`${d.perDay >= 1e6 ? compactLtc(d.perDay * LITOSHI) : num(Math.round(d.perDay))} ${tk()}`} sub={d.price ? `${usd(d.perDay * d.price)} a day` : `${num(Math.round(86400 / d.blockSeconds))} blocks`} />
         <StatTile label="Inflation rate" value={pctStr(infl)} sub={`${compactLtc(d.perYear * LITOSHI)} ${tk()} a year`} />
         {d.mweb !== null ? <StatTile label="Held in MWEB" value={`${compactLtc(d.mweb * LITOSHI)} LTC`} sub={`${pctStr((d.mweb / d.supply) * 100)} of supply`} href="/mweb" /> : null}
         {d.top100 !== null ? <StatTile label="Top 100 addresses" value={pctStr((d.top100 / d.supply) * 100)} sub={`${compactLtc(d.top100 * LITOSHI)} ${tk()}`} href="/rich-list/distribution" /> : null}
@@ -375,7 +381,7 @@ export function SupplyPage(props: { d: SupplyData; faq: Faq[] }) {
           <dd>{C.id === 'ltc' ? 'Every block subsidy from block 1 to the tip (the genesis reward cannot be spent). Coins lost to burned or forgotten keys are still counted: no chain can tell them apart.' : 'Sum of all coinbase outputs to the tip, from our stats source. When that disagrees with the daily series by more than 2%, the last daily close plus the 10,000 DOGE per block mined since is shown instead. Lost coins are still counted.'}</dd>
           <dt>Per day</dt>
           <dd>
-            {d.reward} {tk()} per block × {num(Math.round(86400 / d.blockSeconds))} blocks a day ({d.blockSeconds.toFixed(1)} s average over the last 30 days; the target is {C.blockSeconds} s).
+            {num(d.reward)} {tk()} per block × {num(Math.round(86400 / d.blockSeconds))} blocks a day ({d.blockSeconds.toFixed(1)} s average over the last 30 days; the target is {C.blockSeconds} s).
           </dd>
           <dt>Inflation</dt>
           <dd>New coins in a year divided by today's supply. Fees are not new coins and are left out.</dd>
@@ -408,7 +414,7 @@ export function FeesPage(props: { d: FeesData; faq: Faq[] }) {
   const d = props.d;
   const u = `${unitName()}/vB`;
   const cost = (rate: number, vb: number) => (rate * vb) / LITOSHI;
-  const med = d.tiers.find((t) => t.name === 'Standard') ?? d.tiers[Math.floor(d.tiers.length / 2)];
+  const med = d.tiers.find((t) => t.name.includes('Standard')) ?? d.tiers[Math.floor(d.tiers.length / 2)];
   const feeDaily = dailySeries(d.daily, (r) => r.fees_median);
   return (
     <>
@@ -455,7 +461,7 @@ export function FeesPage(props: { d: FeesData; faq: Faq[] }) {
               {d.typical.map((x) => (
                 <tr>
                   <td>{x.name}</td>
-                  <td class="r">{num(x.vb)} vB</td>
+                  <td class="r nowrap">{num(x.vb)} vB</td>
                   {d.tiers.map((t) => (
                     <td class="r hide-s">{coinStr(BigInt(Math.round(t.rate * x.vb)))}</td>
                   ))}
@@ -794,7 +800,7 @@ export function DogeMiningPage(props: { d: DogeMiningData }) {
       />
       <div class="tiles">
         <StatTile label="Hashrate" value={hashrate(d.hashrate)} sub="24 hour estimate" href="/graphs/hashrate" />
-        <StatTile label="Difficulty" value={compactNum(d.difficulty)} sub="retargets every block (DigiShield)" href="/graphs/difficulty" />
+        <StatTile label="Difficulty" value={compactNum(d.blocks[0]?.difficulty || d.difficulty)} sub={d.blocks[0] ? `at block ${num(d.blocks[0].height)}, retargets every block` : "retargets every block (DigiShield)"} href="/graphs/difficulty" />
         <StatTile label="Block time" value={`${d.blockSeconds.toFixed(1)} s`} sub="target 60 s" />
         <StatTile label="Miner revenue per day" value={`${compactLtc(revenue * LITOSHI)} DOGE`} sub={d.price ? usd(revenue * d.price) : undefined} />
       </div>
@@ -989,6 +995,7 @@ export function DailyGraphsPage(props: { chart: string; range: string; rows: Dai
 
 export function ToolsPage() {
   const tools: [string, string, string][] = [
+    ['/tools/verify-message', 'Verify a signed message', `Check that a message was signed by the owner of a ${C.name} address, the usual way to prove you control an address.`],
     ['/tools/decode-tx', 'Decode a raw transaction', `Paste a signed or unsigned ${C.name} transaction in hex and see its inputs, outputs, addresses, size and fee before you broadcast it.`],
     ['/tx/push', 'Broadcast a transaction', `Send a signed ${C.name} transaction to the network.`],
     ['/convert', `${C.ticker} to USD converter`, `Convert ${C.ticker} to US dollars and ${unitName()}.`],
@@ -1005,7 +1012,76 @@ export function ToolsPage() {
           </a>
         ))}
       </div>
-      <p class="small muted">Message signature verification is not offered yet: it needs a secp256k1 library this site does not ship today.</p>
+    </>
+  );
+}
+
+export interface VerifyView {
+  address: string;
+  message: string;
+  signature: string;
+  result?: { ok: true; type: string } | { ok: false; reason: string };
+}
+
+export function VerifyMessagePage(props: { v: VerifyView }) {
+  const v = props.v;
+  const r = v.result;
+  return (
+    <>
+      <PageHead
+        kicker="Tools"
+        title={`Verify a signed ${C.name} message`}
+        lead={`Paste an address, the exact message and its signature to check that the message was signed with that address's private key. Works with signatures from ${C.name} Core, Electrum-style wallets and most hardware wallets. Nothing is stored.`}
+        links={
+          <>
+            <a href="/tools">All tools</a> · <a href="/tools/decode-tx">Decode a transaction</a>
+          </>
+        }
+      />
+      <Card>
+        <form method="post" action="/tools/verify-message" class="label-form">
+          <label>
+            Address
+            <input name="address" class="mono" required spellcheck={false} autocomplete="off" value={v.address} placeholder={C.placeholder} />
+          </label>
+          <label>
+            Message (exactly as signed)
+            <textarea name="message" rows={4} required spellcheck={false}>
+              {v.message}
+            </textarea>
+          </label>
+          <label>
+            Signature (base64)
+            <textarea name="signature" rows={2} class="mono" required spellcheck={false} placeholder="H... or I...">
+              {v.signature}
+            </textarea>
+          </label>
+          <button class="btn" type="submit">
+            Verify
+          </button>
+        </form>
+      </Card>
+      {r ? (
+        r.ok ? (
+          <div class="notice ok" role="status">
+            <p>
+              <strong>Valid signature.</strong> The message was signed by the key behind <span class="mono break">{v.address}</span> ({r.type}).
+            </p>
+          </div>
+        ) : (
+          <div class="notice bad" role="alert">
+            <p>
+              <strong>Not verified.</strong> {r.reason}
+            </p>
+          </div>
+        )
+      ) : null}
+      <Card title="How it works">
+        <p class="small muted">
+          A signed message proves control of an address without moving coins. The wallet hashes the message with the "{C.name} Signed Message" prefix and signs it; the signature lets anyone recover the public key and compare it with the address. A valid signature
+          only proves who signed the text, not when, so ask the signer to include a date or a challenge phrase you chose.
+        </p>
+      </Card>
     </>
   );
 }
@@ -1062,7 +1138,7 @@ export function DecodeTxPage(props: { v: DecodeView; price: number }) {
           ) : null}
           <div class="tiles">
             <StatTile label="Outputs total" value={`${coinStr(t.totalOut)} ${tk()}`} sub={props.price ? usd((Number(t.totalOut) / LITOSHI) * props.price) : undefined} />
-            <StatTile label="Fee" value={fee !== null ? `${coinStr(BigInt(fee))} ${tk()}` : 'unknown'} sub={fee !== null ? `${num(Math.round(fee / t.vsize))} ${unitName()}/vB${props.price ? ` · ${fmtUsd((fee / LITOSHI) * props.price)}` : ''}` : v.lookupNote ?? 'needs the spent outputs'} />
+            <StatTile label="Fee" value={t.inputs[0]?.coinbase ? 'none' : fee !== null ? `${coinStr(BigInt(fee))} ${tk()}` : 'unknown'} sub={t.inputs[0]?.coinbase ? 'coinbase: creates new coins, pays no fee' : fee !== null ? `${(fee / t.vsize).toLocaleString('en-US', { maximumFractionDigits: fee / t.vsize < 100 ? 1 : 0 })} ${unitName()}/vB${props.price ? ` · ${fmtUsd((fee / LITOSHI) * props.price)}` : ''}` : v.lookupNote ?? 'needs the spent outputs'} />
             <StatTile label="Size" value={`${num(t.vsize)} vB`} sub={`${num(t.size)} bytes, weight ${num(t.weight)}`} />
             <StatTile label="Inputs / outputs" value={`${t.inputs.length} / ${t.outputs.length}`} sub={t.inputs.some((i) => i.rbf) ? 'signals replace-by-fee' : 'final sequence numbers'} />
           </div>
@@ -1250,7 +1326,7 @@ export function DistributionPage(props: { d: DistData; faq: Faq[] }) {
         </p>
       </Card>
       <Card title="Balance bands">
-        <ShareBars rows={d.bands.map((b, i) => ({ name: `${compactLtc(b.min * LITOSHI)}${b.max ? ` to ${compactLtc(b.max * LITOSHI)}` : '+'} ${tk()}, ${num(b.n)} addr`, pct: share(b.bal / LITOSHI), right: pctStr(share(b.bal / LITOSHI), 1), color: `q${Math.min(9, 3 + i)}` }))} />
+        <ShareBars rows={d.bands.map((b, i) => ({ name: <>{`${shortAmt(b.min)}${b.max ? ` to ${shortAmt(b.max)}` : '+'} ${tk()}`}<span class="sb-sub">{num(b.n)} address{b.n === 1 ? '' : 'es'}</span></>, pct: share(b.bal / LITOSHI), right: pctStr(share(b.bal / LITOSHI), 1), color: `q${Math.min(9, 3 + i)}` }))} />
         <p class="small muted">Share of all {tk()} held by the addresses in each band (top {num(d.listSize)} only).</p>
       </Card>
       {d.history.length > 1 ? (
@@ -1327,7 +1403,7 @@ export function WhaleArchivePage(props: { days: WhaleDay[]; price: number; from:
         ) : (
           <p class="muted">No transfers recorded yet.</p>
         )}
-        <p class="small muted">Days are UTC. The index keeps 90 days{props.from ? ` and currently reaches back to ${date(props.from).slice(0, 10)}` : ''}; USD figures use today's price.</p>
+        <p class="small muted">Days are UTC.{props.from ? ` The index reaches back to ${date(props.from).slice(0, 10)}.` : ''} USD figures use today's price.</p>
       </Card>
     </>
   );
@@ -1358,7 +1434,7 @@ export function WhaleDayPage(props: { day: string; rows: WhaleRow[]; labels: Map
         <StatTile label="Transfers" value={num(props.rows.length)} sub={`${num(whaleMin())}+ ${tk()} each${props.today ? ', so far today' : ''}`} />
         <StatTile label="Moved" value={`${compactLtc(total)} ${tk()}`} sub={p ? usd((total / LITOSHI) * p) : undefined} />
         {(['inflow', 'outflow'] as const).map((k) => (
-          <StatTile label={KINDS[k]} value={`${compactLtc(byKind.get(k) ?? 0)} ${tk()}`} sub={`${props.rows.filter((r) => r.kind === k).length} transfers`} />
+          <StatTile label={KINDS[k]} value={`${byKind.get(k) ? compactLtc(byKind.get(k)!) : '0'} ${tk()}`} sub={((n) => `${num(n)} transfer${n === 1 ? '' : 's'}`)(props.rows.filter((r) => r.kind === k).length)} />
         ))}
       </div>
       <Card title="Every transfer, largest first">

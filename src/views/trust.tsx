@@ -324,7 +324,7 @@ export function StatusPage(props: { r: StatusReport }) {
                       <b>{s.name}</b>
                       <Dot level={s.status} />
                     </div>
-                    <div class="small muted">{s.role}</div>
+                    <div class="small muted">{s.roles?.[id] ?? s.role}</div>
                     <div class="small sl-meta">
                       <span>
                         Last success {s.last_ok ? <Time ts={s.last_ok} /> : <span class="muted">none recorded</span>}

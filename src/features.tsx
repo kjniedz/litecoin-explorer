@@ -21,6 +21,7 @@ import { dailyRows, poolTotals, type DailyRow } from './lib/daily';
 import { amountSlug, CONVERT_AMOUNTS, DOGE_REWARD, fmtAmount, fmtUsd, ltcHalvings, ltcSubsidy, ltcSupplyAt, LTC_MAX_SUPPLY, nextLtcHalving, parseConvertSlug, TYPICAL_VB, dogeYearIssuance } from './lib/econ';
 import { coveredFrom, entityName, whaleDays, whaleMin, whalesOnDay, type WhaleRow } from './lib/whales';
 import { DecodeError, decodeTx } from './lib/txdecode';
+import { verifyMessage } from './lib/verifymsg';
 import type { PageMeta } from './views/layout';
 import { registerPaths } from './lib/seo';
 import {
@@ -31,6 +32,8 @@ import {
   DAILY_RANGES,
   DailyGraphsPage,
   DecodeTxPage,
+  VerifyMessagePage,
+  type VerifyView,
   DistributionPage,
   DogeHalvingPage,
   DogeMiningPage,
@@ -59,6 +62,8 @@ type PageFn = (c: C, title: string, body: Child, opts?: Partial<PageMeta>, statu
 
 const now = () => Math.floor(Date.now() / 1000);
 const isDoge = () => COIN.id === 'doge';
+/** Prose name of the smallest unit (the compact rate unit stays lit/vB). */
+const baseUnit = () => (COIN.id === 'ltc' ? 'litoshi' : COIN.small);
 const crumbs = (name: string, path: string): [string, string][] => [
   ['Home', '/'],
   [COIN.name, `/${COIN.id}`],
@@ -111,10 +116,16 @@ async function ltcHalvingData(c: C): Promise<LtcHalvingData> {
     return { tip, tipTime: tb.timestamp, avg: avg > 30 && avg < 600 ? avg : 150, window: ob ? window : 0 };
   });
   // Halving block times never change: look them up once a month.
-  const eraTimes = await computed(`halving:ltc:eras`, 30 * 86400, ctx, async () => {
+  // A failed lookup throws so a partial map is never cached for a month; that request just shows
+  // the dates it could fetch. The key carries the count of past halvings so a new one refreshes it.
+  const past = ltcHalvings(8).filter((e) => e.height <= base.tip);
+  const eraTimes = await computed(`halving:ltc:eras:${past.length}`, 30 * 86400, ctx, async () => {
     const out: Record<number, number> = {};
-    for (const e of ltcHalvings(8)) {
-      if (e.height > base.tip) break;
+    for (const e of past) out[e.n] = (await chain.block(String(e.height), ctx)).timestamp;
+    return out;
+  }).catch(async () => {
+    const out: Record<number, number> = {};
+    for (const e of past) {
       const b = await chain.block(String(e.height), ctx).catch(() => null);
       if (b) out[e.n] = b.timestamp;
     }
@@ -220,6 +231,17 @@ const DOGE_TYPICAL = [
   { name: 'Consolidation (10 inputs, 1 output)', vb: 1524 },
 ];
 
+/** Adjacent tiers with the same rate become one ("No priority / Low") instead of two identical tiles. */
+function mergeTiers(tiers: FeesData['tiers']): FeesData['tiers'] {
+  const out: FeesData['tiers'] = [];
+  for (const t of tiers) {
+    const last = out[out.length - 1];
+    if (last && Math.round(last.rate * 10) === Math.round(t.rate * 10)) out[out.length - 1] = { ...last, name: `${last.name} / ${t.name}`, rate: Math.max(last.rate, t.rate) };
+    else out.push(t);
+  }
+  return out;
+}
+
 /** Fee tiers for either chain, plus where they came from. */
 async function feeTiers(c: C): Promise<{ fees: Fees | null; tiers: FeesData['tiers']; method: string; blocks: Block[] }> {
   const ctx = c.executionCtx;
@@ -236,7 +258,7 @@ async function feeTiers(c: C): Promise<{ fees: Fees | null; tiers: FeesData['tie
       : [];
     return {
       fees,
-      tiers,
+      tiers: mergeTiers(tiers),
       blocks,
       method: `From what the last ${blocks.length} blocks actually paid. Low, Economy and High are the 10th, 50th and 90th percentile of every fee-paying transaction in them; many of those are bulk senders paying about 1,000 koinu/vB (0.01 DOGE per kB), and they confirm. Standard is the median of each block's middle transaction, closer to what ordinary wallets pay. Dogecoin blocks are rarely full, so paying more than Standard does not confirm a transaction any faster.`,
     };
@@ -251,7 +273,7 @@ async function feeTiers(c: C): Promise<{ fees: Fees | null; tiers: FeesData['tie
         { name: 'High', rate: fees.fastestFee },
       ]
     : [];
-  return { fees, tiers, blocks, method: 'Rates from the litecoinspace.org estimator, lifted to what the blocks the current mempool would produce actually pay. Standard should confirm within about 30 minutes, High in the next block.' };
+  return { fees, tiers: mergeTiers(tiers), blocks, method: 'Rates from the litecoinspace.org estimator, lifted to what the blocks the current mempool would produce actually pay. Standard should confirm within about 30 minutes, High in the next block.' };
 }
 
 async function dogeFeesJson(c: C) {
@@ -444,7 +466,7 @@ export function featurePages(app: Hono<AppEnv>, page: PageFn) {
         ]
       : [
           ['How many Dogecoin are there?', `${Math.round(supply).toLocaleString('en-US')} DOGE as of block ${num(tip)}.`],
-          ['Is there a limit to how many Dogecoin can exist?', 'No. Dogecoin adds 10,000 DOGE per block forever, about 5.2 billion a year, with no cap.'],
+          ['Is there a limit to how many Dogecoin can exist?', 'No. Dogecoin adds 10,000 DOGE per block forever, about 5.26 billion a year at one block a minute, with no cap.'],
           ['What is the Dogecoin inflation rate?', `About ${infl}% a year, falling slowly because the yearly amount is fixed while the supply grows.`],
           ['How much Dogecoin is mined per day?', `About ${Math.round(perDay).toLocaleString('en-US')} DOGE.`],
         ];
@@ -473,12 +495,12 @@ export function featurePages(app: Hono<AppEnv>, page: PageFn) {
       return { height: b.height, time: b.timestamp, txs: b.tx_count, median: b.extras?.medianFee || (p ? p[3] : null), p10: p ? p[1] : null, p90: p ? p[5] : null, fees: b.extras?.totalFees ?? null };
     });
     const d: FeesData = { tiers: ft.tiers, price, typical, method: ft.method, recent, mempool: mp ? { count: mp.count, vsize: mp.vsize } : null, rateSeries: rs, daily };
-    const std = ft.tiers.find((t) => t.name === 'Standard');
+    const std = ft.tiers.find((t) => t.name.includes('Standard'));
     const costUsd = std && price ? fmtUsd(((std.rate * typical[0].vb) / LITOSHI) * price) : null;
     const faq: Faq[] = [
       [`How much does it cost to send ${COIN.ticker}?`, std ? `About ${((std.rate * typical[0].vb) / LITOSHI).toLocaleString('en-US', { maximumFractionDigits: 8 })} ${COIN.ticker}${costUsd ? ` (${costUsd})` : ''} for a typical ${typical[0].vb}-vbyte payment right now. The fee depends on the transaction's size in bytes, not on the amount sent.` : 'Fee estimates are unavailable right now.'],
       ['Why does a bigger amount not cost more?', 'Fees pay for block space. Sending 1 coin or 1 million costs the same if the transaction has the same number of inputs and outputs. Wallets that combine many small coins pay more because each input adds bytes.'],
-      ['What is a fee rate?', `The fee divided by the transaction's virtual size, in ${COIN.small} per vbyte. 1 ${COIN.ticker} = 100,000,000 ${COIN.small}.`],
+      ['What is a fee rate?', `The fee divided by the transaction's virtual size, in ${baseUnit()} per vbyte. 1 ${COIN.ticker} = 100,000,000 ${baseUnit()}.`],
       [isDoge() ? 'Why are Dogecoin fees in koinu so large?' : 'Why is my Litecoin fee so low?', isDoge() ? 'A koinu is a hundred-millionth of a DOGE, and a DOGE is worth only cents, so fee rates look large in koinu while the real cost of a payment stays a fraction of a cent.' : 'Litecoin blocks come every 2.5 minutes and are rarely full, so the market rate is usually near the relay floor.'],
     ];
     return page(c, `${COIN.name} Fees Today: ${COIN.ticker} Transaction Fee Estimates`, <FeesPage d={d} faq={faq} />, {
@@ -500,7 +522,7 @@ export function featurePages(app: Hono<AppEnv>, page: PageFn) {
       `${COIN.ticker} to USD Converter: ${COIN.name} Price Calculator`,
       withScript(<ConvertPage d={{ price, priceAt: now(), change24h: change24h(hist, 'p', price), amounts: CONVERT_AMOUNTS[COIN.id], amount: Number.isFinite(amountQ) && amountQ >= 0 ? amountQ : undefined, dir, unit }} />),
       {
-        description: `Convert ${COIN.name} to US dollars: 1 ${COIN.ticker} = ${fmtUsd(price)}. Calculator for ${COIN.ticker} to USD, USD to ${COIN.ticker} and ${COIN.small}, plus a table of common amounts.`,
+        description: `Convert ${COIN.name} to US dollars: 1 ${COIN.ticker} = ${fmtUsd(price)}. Calculator for ${COIN.ticker} to USD, USD to ${COIN.ticker} and ${baseUnit()}, plus a table of common amounts.`,
         noindex: has,
         crumbs: crumbs('Converter', '/convert'),
       },
@@ -541,7 +563,7 @@ export function featurePages(app: Hono<AppEnv>, page: PageFn) {
     };
     const a = fmtAmount(amount);
     return page(c, `${a} ${COIN.ticker} to USD: ${a} ${COIN.name} in US Dollars`, <ConvertAmountPage d={d} />, {
-      description: `${a} ${COIN.ticker} is worth ${fmtUsd(amount * price)} at ${fmtUsd(price)} per ${COIN.ticker}. ${a} ${COIN.ticker} in ${COIN.small}, its share of supply and how many addresses hold that much.`,
+      description: `${a} ${COIN.ticker} is worth ${fmtUsd(amount * price)} at ${fmtUsd(price)} per ${COIN.ticker}. ${a} ${COIN.ticker} in ${baseUnit()}, its share of supply and how many addresses hold that much.`,
       noindex: i < 0,
       crumbs: [...crumbs('Converter', '/convert'), [`${a} ${COIN.ticker}`, `/${COIN.id}/convert/${canon}`]],
     });
@@ -617,6 +639,17 @@ export function featurePages(app: Hono<AppEnv>, page: PageFn) {
       crumbs: crumbs('Tools', '/tools'),
     }),
   );
+
+  const verifyMeta = { description: `Verify a signed ${COIN.name} message: check that a message was signed by the owner of a ${COIN.ticker} address. Works with ${COIN.name} Core and Electrum-style signatures. Nothing is stored.`, crumbs: crumbs('Verify message', '/tools/verify-message') };
+
+  app.get('/tools/verify-message', (c) => page(c, `Verify a Signed ${COIN.name} Message`, <VerifyMessagePage v={{ address: '', message: '', signature: '' }} />, verifyMeta));
+
+  app.post('/tools/verify-message', async (c) => {
+    const form = await c.req.parseBody();
+    const v: VerifyView = { address: String(form.address ?? '').trim().slice(0, 120), message: String(form.message ?? '').slice(0, 10_000), signature: String(form.signature ?? '').trim().slice(0, 200) };
+    v.result = await verifyMessage(v.address, v.message, v.signature, COIN.id);
+    return page(c, `Verify a Signed ${COIN.name} Message`, <VerifyMessagePage v={v} />, { ...verifyMeta, noindex: true }, v.result.ok ? 200 : 400);
+  });
 
   const decodeMeta = { description: `Decode a raw ${COIN.name} transaction from hex: inputs, outputs, addresses, amounts, size, fee and scripts. Nothing is stored or broadcast.`, crumbs: crumbs('Decode transaction', '/tools/decode-tx') };
 
@@ -735,6 +768,7 @@ registerPaths(['ltc', 'doge'], 'pages', ({ site }) => {
     ...CONVERT_AMOUNTS[site as 'ltc' | 'doge'].map((a) => ({ path: `/convert/${amountSlug(a)}-${ticker}-to-usd`, changefreq: 'daily' as const })),
     { path: '/tools', changefreq: 'monthly' as const },
     { path: '/tools/decode-tx', changefreq: 'monthly' as const },
+    { path: '/tools/verify-message', changefreq: 'monthly' as const },
     { path: '/rich-list/distribution', changefreq: 'daily' as const },
     { path: '/whales/archive', changefreq: 'daily' as const },
     ...(site === 'doge'

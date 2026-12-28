@@ -34,7 +34,7 @@ export function fmtUsd(n: number | null | undefined): string {
   if (a >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
   if (a >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
   if (a >= 1e4) return `$${(n / 1e3).toFixed(1)}K`;
-  if (a >= 1) return `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  if (a >= 1) return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (a >= 0.01) return `$${n.toFixed(4)}`;
   return a ? `$${n.toPrecision(3)}` : '$0';
 }
@@ -191,10 +191,17 @@ export function embedResponse(html: string, status = 200): Response {
 }
 
 /** Edge cache for GET responses (widgets, cards). */
-export async function edgeCached(req: Request, ctx: { waitUntil(p: Promise<unknown>): void }, ttl: number, make: () => Promise<Response>): Promise<Response> {
+/** `keep` lists the query params that change the output; others are dropped from the cache key so random query strings cannot force a fresh render. Omit it to keep every param. */
+export async function edgeCached(req: Request, ctx: { waitUntil(p: Promise<unknown>): void }, ttl: number, make: () => Promise<Response>, keep?: string[]): Promise<Response> {
   if (req.method !== 'GET') return make();
   const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
-  const key = new Request(new URL(req.url).toString(), { method: 'GET' });
+  const u = new URL(req.url);
+  if (keep) {
+    const kept = new URLSearchParams();
+    for (const k of keep.sort()) for (const v of u.searchParams.getAll(k)) kept.append(k, v);
+    u.search = kept.toString();
+  }
+  const key = new Request(u.toString(), { method: 'GET' });
   const hit = cache ? await cache.match(key).catch(() => undefined) : undefined;
   if (hit) return hit;
   const res = await make();

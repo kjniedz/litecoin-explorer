@@ -79,7 +79,7 @@ export function revenueRoutes(app: Hono<AppEnv>, api: Hono<AppEnv>) {
       const m = parseCardPath(`/card/${c.req.param('file')}`);
       if (!m || !COIN.isAddress(m.address)) return c.text('not found', 404);
       return cardResponse(site(), m.fmt, await rankData(c.env, c.executionCtx, m.address));
-    }),
+    }, []),
   );
 
   // ---------- Data plan CSV exports ----------

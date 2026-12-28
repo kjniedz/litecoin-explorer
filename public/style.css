@@ -7,7 +7,7 @@
   --accent: #345d9d;
   --accent-2: #4a7bd0;
   --accent-soft: #e8effa;
-  --pos: #0f8a5f;
+  --pos: #0b7a52;
   --neg: #c2413b;
   --chip: #eef2f8;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
@@ -750,7 +750,7 @@ a.st:hover { text-decoration: none; border-color: var(--accent-2); }
 :root[data-theme='dark'] .cube.mined { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 66%, #0b1220), color-mix(in srgb, var(--accent) 46%, #0b1220)); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .cube.mined { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 66%, #0b1220), color-mix(in srgb, var(--accent) 46%, #0b1220)); } }
 /* home pages carry their own big search: drop the header copy on phones */
-@media (max-width: 760px) { body:has(.search-hero) .top .search { display: none; } }
+@media (max-width: 760px) { body:has(.search-hero:not(.hero-band)) .top .search { display: none; } }
 /* light accents in dark mode need dark text on filled buttons */
 :root[data-theme='dark'] .btn:not(.ghost):not(.danger), :root[data-theme='dark'] .filters > a.on, :root[data-theme='dark'] .pager strong, :root[data-theme='dark'] .tx-filter button.on { color: #0b1220; }
 @media (prefers-color-scheme: dark) {
@@ -1049,3 +1049,16 @@ span.key.flow-gap { background: var(--chip); border: 1px dashed var(--muted); }
 .chart-index { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
 .chart-index li { display: flex; flex-direction: column; gap: 2px; }
 @media (max-width: 560px) { .guide .tbl td.nowrap { white-space: normal; } }
+/* phones: tighter table cells, and a shadow on whichever edge still has columns to scroll to
+   (only where the wrapper sits on a panel, so the cover gradients match what is behind them) */
+@media (max-width: 560px) { .tbl th, .tbl td { padding-left: 6px; padding-right: 6px; } }
+.card .table-wrap, .table-wrap.rv-tiers {
+  background:
+    linear-gradient(to right, var(--panel) 30%, transparent) left / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--panel) 30%, transparent) right / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--ink, #000) 18%, transparent), transparent) left / 10px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--ink, #000) 22%, transparent), transparent) right / 12px 100% no-repeat scroll,
+    var(--panel);
+}
+@media (max-width: 560px) { .sbars li:has(.sb-sub) { grid-template-columns: 132px 1fr 50px; } }
+.sb-name .sb-sub { display: block; font-size: .78rem; color: var(--muted); }

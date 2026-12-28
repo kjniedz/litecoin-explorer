@@ -299,11 +299,13 @@ app.get('/rich-list', async (c) => {
 
 app.get('/rich-list.csv', async (c) => {
   // 10,000 rows: no balance-change subqueries (the CSV does not show them), and an edge copy for 10 minutes.
-  const url = new URL(c.req.url);
-  const key = new Request(`https://csv.internal/${COIN.id}/rich-list.csv${url.search}`);
+  // Only the filter changes the output, so only the filter goes in the key (random query strings
+  // must not force a fresh 10,000 row query).
+  const filter = c.req.query('filter') ?? '';
+  const key = new Request(`https://csv.internal/${COIN.id}/rich-list.csv?filter=${encodeURIComponent(filter)}`);
   const hit = await caches.default.match(key);
   if (hit) return new Response(hit.body, hit);
-  const { where, binds } = filterSql(c.req.query('filter') ?? '');
+  const { where, binds } = filterSql(filter);
   const { results: rows } = await c.env.DB.prepare(
     `SELECT r.rank, r.address, r.balance, i.tx_count, i.last_active FROM rich_list r LEFT JOIN address_info i ON i.address = r.address ${where} ORDER BY r.rank LIMIT 10000`,
   )
@@ -1272,7 +1274,8 @@ api.get('/fees', async (c) => {
   if (COIN.id !== 'ltc') return c.json({ error: 'not available' }, 404);
   const ctx = c.executionCtx;
   const [recommended, projected, mempool] = await Promise.all([chain.fees(ctx), space.mempoolBlocks(ctx).catch(() => []), space.mempoolInfo(ctx).catch(() => null)]);
-  return c.json({ unit: `${COIN.small}/vB`, recommended, projected_blocks: projected, mempool: mempool ? { count: mempool.count, vsize: mempool.vsize, total_fee: mempool.total_fee } : null });
+  // recommended matches the /fees page: estimator rates lifted to what the projected mempool blocks pay.
+  return c.json({ unit: `${COIN.small}/vB`, recommended: projectedFees(recommended, projected), estimator: recommended, projected_blocks: projected, mempool: mempool ? { count: mempool.count, vsize: mempool.vsize, total_fee: mempool.total_fee } : null });
 });
 
 api.get('/mining', async (c) => {
@@ -1323,13 +1326,18 @@ app.get('/learn/:slug', learn);
 app.notFound((c) =>
   c.req.path.startsWith('/api/')
     ? c.json({ error: 'not found' }, 404)
-    : page(c, 'Not found', <NotFoundCard site={COIN.id} body={`There is no ${COIN.name} page at this address. Search for an address, transaction, block or label, or try one of these.`} placeholder={`Search ${COIN.name}: address, tx, block or label`} />, { noindex: true }, 404),
+    : page(c, 'Not found', <NotFoundCard site={COIN.id} body={`There is no ${COIN.name} page at this address. Search for an address, transaction, block or label, or try one of these.`} placeholder="Address, tx, block or label" />, { noindex: true }, 404),
 );
 
 app.onError((err, c) => {
   const id = requestId(c.req.raw);
   const u = new URL(c.req.url);
   logEvent('page_error', { request_id: id, chain: COIN.id, path: u.pathname, error: String(err), stack: err instanceof Error ? err.stack?.split('\n').slice(0, 4).join(' | ') : undefined }, 'error');
+  // A body that cannot be parsed is the client's mistake, not a busy upstream.
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && /form ?data|multipart|boundary|parsing a body|body as|urlencoded|parseFormData|parseBody/i.test(`${err} ${err instanceof Error ? err.stack ?? '' : ''}`)) {
+    if (c.req.path.startsWith('/api/')) return c.json({ error: 'malformed request body', request_id: id }, 400);
+    return page(c, 'Bad request', <RetryCard status={400} title="That form could not be read" requestId={id} retry={u.pathname} body="The request body was malformed. Go back, check the form and send it again." />, { noindex: true }, 400);
+  }
   if (c.req.path.startsWith('/api/')) return c.json({ error: 'upstream or server error', request_id: id }, 502);
   return page(c, 'Data source busy', <RetryCard status={502} requestId={id} retry={u.pathname + u.search} body={`The ${COIN.name} data source did not answer in time. Nothing is wrong with the page you asked for; try again in a few seconds.`} />, { noindex: true }, 502);
 });

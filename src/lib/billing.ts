@@ -196,6 +196,11 @@ export function countCall(db: D1Database, bucket: string, ctx?: { waitUntil(p: P
 }
 
 /** Calls counted today for bucket (D1 plus this isolate's unflushed calls). */
+/** The free tier's daily counter key: a salted hash of the IP, never the IP itself. */
+export async function ipBucket(req: Request, salt = 'dev'): Promise<string> {
+  return `ip:${(await sha256(`${salt}|usage|${req.headers.get('cf-connecting-ip') ?? 'local'}`)).slice(0, 32)}`;
+}
+
 export async function usageToday(db: D1Database, bucket: string): Promise<number> {
   const r = await db.prepare('SELECT n FROM api_usage WHERE bucket = ? AND day = ?').bind(bucket, utcDay()).first<{ n: number }>().catch(() => null);
   const u = usage.get(bucket);
@@ -233,7 +238,7 @@ export async function gate(
     plan = k.plan;
     bucket = `key:${k.id}`;
   }
-  if (!bucket) bucket = `ip:${(await sha256(`${salt}|usage|${req.headers.get('cf-connecting-ip') ?? 'local'}`)).slice(0, 32)}`;
+  if (!bucket) bucket = await ipBucket(req, salt);
   const t = TIERS[plan];
   const limiter = rl[t.binding];
   const headers: Record<string, string> = { 'x-api-plan': plan, 'x-ratelimit-limit': String(t.perMin) };

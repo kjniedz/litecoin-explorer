@@ -36,7 +36,7 @@ export interface PromoConfig {
 
 const KEY = 'promo';
 const EMPTY: PromoConfig = { sponsors: {}, affiliates: {} };
-const SLOT_SITES: SiteId[] = ['ltc', 'doge', 'bells', 'pep', 'dingo', 'litvm'];
+const SLOT_SITES: SiteId[] = ['ltc', 'doge', 'bells', 'pep', 'dingo'];
 
 let cache: { v: PromoConfig; at: number } | null = null;
 

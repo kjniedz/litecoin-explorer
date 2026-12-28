@@ -184,5 +184,5 @@ export async function chainSiteFetch(site: Site, req: Request, ctx: ExecutionCon
     if (g) return renderSite(site, deps, p, g.title, g.body, { description: g.description, jsonld: g.jsonld, crumbs: g.crumbs });
   }
   if (p === '/search') return new Response(null, { status: 302, headers: { location: `${deps.hubUrl}/search${url.search}` } });
-  return renderSite(site, deps, p, 'Not found', <NotFoundCard site={site.id} search={site.id !== 'litvm'} body={`There is no ${site.name} page at this address.`} placeholder={`Search ${site.chain}: address, tx or block`} />, { noindex: true }, 404);
+  return renderSite(site, deps, p, 'Not found', <NotFoundCard site={site.id} search={site.id !== 'litvm'} body={`There is no ${site.name} page at this address.`} placeholder="Address, tx or block" />, { noindex: true }, 404);
 }

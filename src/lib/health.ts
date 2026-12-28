@@ -47,15 +47,17 @@ export interface SourceDef {
   /** Sites that read this source ('hub' = the merge mining dashboard and hub tiles). */
   sites: SiteId[];
   role: string;
+  /** Per-site role text where one source does different jobs on different sites. */
+  roles?: Partial<Record<SiteId, string>>;
   /** Cheap GET the 5 minute cron uses as an active probe. No probe = recorded from real traffic only. */
   probe?: string;
 }
 
 export const SOURCES: SourceDef[] = [
   { host: 'litecoinspace.org', name: 'litecoinspace.org', sites: ['ltc', 'hub'], role: 'Litecoin blocks, transactions, addresses, mempool, fees, MWEB and price', probe: 'https://litecoinspace.org/api/blocks/tip/height' },
-  { host: 'sochain.com', name: 'SoChain', sites: ['ltc', 'doge'], role: 'Dogecoin addresses and transactions, rich list pages' },
-  { host: 'api.blockchair.com', name: 'Blockchair', sites: ['ltc', 'doge'], role: 'Network stats, deep rich list ranks, Dogecoin fallbacks' },
-  { host: 'doge-mainnet-api.nintondo.io', name: 'Nintondo Dogecoin API', sites: ['doge', 'hub'], role: 'Dogecoin blocks for merge mining data', probe: 'https://doge-mainnet-api.nintondo.io/blocks/tip/height' },
+  { host: 'sochain.com', name: 'SoChain', sites: ['ltc', 'doge'], role: 'Address and transaction fallback, rich list pages', roles: { ltc: 'Litecoin rich list pages', doge: 'Dogecoin addresses, transactions, rich list and daily history' } },
+  { host: 'api.blockchair.com', name: 'Blockchair', sites: ['ltc', 'doge'], role: 'Network stats and deep rich list ranks', roles: { ltc: 'Litecoin network stats and deep rich list ranks', doge: 'Dogecoin network stats, deep rich list ranks and fallbacks' } },
+  { host: 'doge-mainnet-api.nintondo.io', name: 'Nintondo Dogecoin API', sites: ['doge', 'hub'], role: 'Dogecoin blocks, transactions and addresses (primary source)', roles: { hub: 'Dogecoin blocks for merge mining data' }, probe: 'https://doge-mainnet-api.nintondo.io/blocks/tip/height' },
   { host: 'bells-mainnet-api.nintondo.io', name: 'Nintondo Bellscoin API', sites: ['bells', 'hub'], role: 'Bellscoin blocks, transactions and addresses', probe: 'https://bells-mainnet-api.nintondo.io/blocks/tip/height' },
   { host: 'bells.quark.blue', name: 'bells.quark.blue', sites: ['bells'], role: 'Bellscoin fallback API', probe: 'https://bells.quark.blue/api/blocks/tip/height' },
   { host: 'bells-mainnet-search.nintondo.io', name: 'Nintondo Bellscoin inscriptions', sites: ['bells'], role: 'Bellscoin inscriptions and collections' },
@@ -231,6 +233,7 @@ export interface SourceStatus {
   name: string;
   sites: SiteId[];
   role: string;
+  roles?: Partial<Record<SiteId, string>>;
   probed: boolean;
   status: Level;
   last_ok: number | null;
@@ -308,6 +311,7 @@ export async function readStatus(dbs: { ltc: D1Database; doge?: D1Database; alts
       name: s.name,
       sites: s.sites,
       role: s.role,
+      roles: s.roles,
       probed: !!s.probe,
       status: sourceLevel(ok?.at ?? null, fail?.at ?? null, t),
       last_ok: ok?.at ?? null,

@@ -21,8 +21,12 @@ import { tfetch } from './health';
 
 /** Smallest move stored, in whole coins. Dogecoin is higher because its keyless source is metered. */
 export const WHALE_MIN: Record<'ltc' | 'doge', number> = { ltc: 1_000, doge: 10_000_000 };
-/** Whale rows older than this are pruned. */
-export const KEEP_DAYS = 90;
+/**
+ * Whale rows older than this are pruned. The daily archive pages (/whales/YYYY-MM-DD) are listed
+ * in the sitemap and read these rows, so they are kept for years (about 200 LTC rows a day, a few
+ * MB a year), not the 90 days used before the archive existed.
+ */
+export const KEEP_DAYS = 5 * 365;
 /** How far back the first scan reaches. */
 const BACKFILL_DAYS = 3;
 /**

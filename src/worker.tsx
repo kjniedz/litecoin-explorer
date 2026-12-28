@@ -18,7 +18,7 @@ import { Layout, type PageMeta } from './views/layout';
 import { HubPage, HubSearchPage, McpPage, type HubCoin, type HubHit } from './views/hub';
 import { handleMcp, toolList, type ApiCall, type McpContext } from './mcp';
 import { clientHash, rateLimit } from './lib/labels';
-import { checkInvoice, claimInvoice, createInvoice, gate, getInvoice, hideKey, isPaidTier, keyById, keyFrom, LIMITS, lookupKey, mintKey, pruneUsage, setInvoiceEmail, sweepInvoices, TIERS, usageToday, type BillingEnv, type PayCoin, type RateLimits, type Tier } from './lib/billing';
+import { checkInvoice, claimInvoice, createInvoice, gate, getInvoice, countCall, hideKey, ipBucket, isPaidTier, keyById, keyFrom, LIMITS, lookupKey, mintKey, pruneUsage, setInvoiceEmail, sweepInvoices, TIERS, usageToday, type BillingEnv, type PayCoin, type RateLimits, type Tier } from './lib/billing';
 import { AboutPage, DevelopersPage, FAQ, InvoicePage, PricingPage, receiptText } from './views/site';
 import { AdvertisePage, interestNote, WIDGET_CHAINS, WidgetsPage } from './views/revenue';
 import { promoAdmin } from './lib/promo';
@@ -281,19 +281,18 @@ async function hubSearch(env: RootEnv, q: string, ctx: ExecutionContext): Promis
   return hubPage(env, '/search', `Search: ${q}`, <HubSearchPage q={q} hits={hits} coins={coins} />, { q, noindex: true }, hits.length ? 200 : 404);
 }
 
-function mcpContext(env: RootEnv, ctx: ExecutionContext): McpContext {
+function mcpContext(env: RootEnv, ctx: ExecutionContext, plan: Tier = 'free'): McpContext {
   const api: ApiCall = async (coin, path) => {
-    const res = await asCoin(env, coin, (e) => coinApp.fetch(new Request(`https://internal/api/v1${path}`), e, ctx), 'hobby');
+    const res = await asCoin(env, coin, (e) => coinApp.fetch(new Request(`https://internal/api/v1${path}`), e, ctx), plan);
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   return { site: root(env), api };
 }
 
 async function mcpFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response> {
-  const m = mcpContext(env, ctx);
   // A browser opening /mcp gets the docs page; MCP clients POST JSON-RPC.
   if (req.method === 'GET' && (req.headers.get('accept') ?? '').includes('text/html')) {
-    const tools = await toolList(m);
+    const tools = await toolList(mcpContext(env, ctx));
     return hubPage(env, '/mcp', 'MCP server', <McpPage url={`${root(env)}/mcp`} tools={tools} />, { description: 'Free read-only MCP server for Litecoin and Dogecoin rich lists, labels and explorer data.' });
   }
   const ltc = coinEnv(env, 'ltc');
@@ -301,9 +300,14 @@ async function mcpFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   const k = key && key !== 'invalid' ? await lookupKey(env.DB_LTC, key) : null;
   if (k && k.expires_at > Date.now() / 1000) {
     const rl = rateLimits(env)[TIERS[k.plan].binding];
-    return handleMcp(req, m, async () => (rl ? (await rl.limit({ key: `mcp:${k.id}` })).success : true));
+    return handleMcp(req, mcpContext(env, ctx, k.plan), async () => (rl ? (await rl.limit({ key: `mcp:${k.id}` })).success : true));
   }
-  return handleMcp(req, m, async () => rateLimit(ltc.DB, `mcp:${await clientHash(req, ltc)}`, LIMITS.free.mcpPerMin, 60));
+  // Free callers share the REST API's daily cap (same salted IP bucket), so /mcp is not a way around it.
+  const bucket = await ipBucket(req, env.ADMIN_TOKEN);
+  return handleMcp(req, mcpContext(env, ctx), async () => {
+    if (TIERS.free.perDay && countCall(env.DB_LTC, bucket, ctx) > TIERS.free.perDay) return false;
+    return rateLimit(ltc.DB, `mcp:${await clientHash(req, ltc)}`, LIMITS.free.mcpPerMin, 60);
+  });
 }
 
 async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Promise<Response | null> {
@@ -456,7 +460,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
     });
   }
   if (p === '/pricing/checkout' && req.method === 'POST') {
-    const f = await req.formData();
+    const f = await req.formData().catch(() => new FormData());
     const coin = String(f.get('coin') ?? '') as PayCoin;
     const err = (e: string) => hubPage(env, '/pricing', 'API pricing', <PricingPage pay={{ ltc: env.PAY_LTC, doge: env.PAY_DOGE }} error={e} plan={String(f.get('plan') ?? '')} />, { noindex: true }, 400);
     if (coin !== 'ltc' && coin !== 'doge') return err('Pick a coin.');
@@ -500,7 +504,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
       if (!e) return new Response(null, { status: 303, headers: { location: `/pay/${inv.id}?saved=1` } });
       error = e;
     } else if (pay[2] === '/claim' && req.method === 'POST') {
-      const f = await req.formData();
+      const f = await req.formData().catch(() => new FormData());
       const r = await claimInvoice(b, inv, String(f.get('txid') ?? '').trim().toLowerCase());
       inv = r.inv;
       error = r.error;
@@ -517,7 +521,7 @@ async function siteFetch(req: Request, env: RootEnv, ctx: ExecutionContext, p: s
     const key = keyFrom(req);
     const pub = (t: (typeof TIERS)[Tier]) => ({ per_minute: t.perMin, per_day: t.perDay, rows: t.rows, labels: t.labels, mcp_per_minute: t.mcpPerMin, commercial: t.commercial, bulk_csv: t.bulk });
     if (!key) {
-      const used = await usageToday(env.DB_LTC, `ip:${req.headers.get('cf-connecting-ip') ?? 'local'}`);
+      const used = await usageToday(env.DB_LTC, await ipBucket(req, env.ADMIN_TOKEN));
       return Response.json({ plan: 'free', limits: pub(TIERS.free), used_today: used, upgrade: `${root(env)}/pricing` }, { headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
     }
     const k = key === 'invalid' ? null : await lookupKey(env.DB_LTC, key);
@@ -603,7 +607,7 @@ async function hubRoute(req: Request, env: RootEnv, ctx: ExecutionContext, url: 
     env,
     url.pathname,
     'Page not found',
-    <NotFoundCard site="hub" body="There is no page at this address. Search every chain for an address, transaction, block or label, or try one of these." placeholder="Search any chain: address, tx, block or label" />,
+    <NotFoundCard site="hub" body="There is no page at this address. Search every chain for an address, transaction, block or label, or try one of these." placeholder="Address, tx, block or label" />,
     { noindex: true },
     404,
   );

@@ -208,7 +208,7 @@ function TierTable() {
   const cols: (PaidTier | 'free')[] = ['free', ...PAID_TIERS];
   const yes = <span class="rv-yes" aria-label="Yes">Yes</span>;
   const no = <span class="muted" aria-label="No">No</span>;
-  const rows: [string, (t: (typeof TIERS)['free']) => any, string][] = [
+  const rows: [string, (t: (typeof TIERS)['free']) => any, any][] = [
     ['Price', (t) => (t.usd ? <><strong>${n(t.usd[1])}</strong><span class="muted small"> / month</span></> : <strong>$0</strong>), 'Contact us'],
     ['3 months', (t) => (t.usd ? `$${n(t.usd[3])}` : '-'), 'Custom'],
     ['12 months', (t) => (t.usd ? `$${n(t.usd[12])}` : '-'), 'Custom'],
@@ -217,8 +217,8 @@ function TierTable() {
     ['Rich list and whale rows per call', (t) => n(t.rows), '10,000'],
     ['Labels per call', (t) => (t.labels >= 100_000 ? 'Whole registry' : n(t.labels)), 'Whole registry'],
     ['MCP requests per minute', (t) => n(t.mcpPerMin), 'Custom'],
-    ['CSV bulk exports', (t) => (t.bulk ? yes : no), 'Yes'],
-    ['Commercial use', (t) => (t.commercial ? yes : no), 'Yes'],
+    ['CSV bulk exports', (t) => (t.bulk ? yes : no), yes],
+    ['Commercial use', (t) => (t.commercial ? yes : no), yes],
     ['Support', (t) => (t.usd ? (t.commercial ? 'Priority, by email' : 'GitHub issues') : 'Community'), 'Dedicated, with an SLA'],
   ];
   return (

@@ -325,7 +325,7 @@ export function buildServer(ctx: McpContext): McpServer {
         threshold: d.threshold,
         coverage: d.coverage,
         transfers: d.data.map((x: any) => ({ txid: x.txid, time: x.time, height: x.height, type: x.type, amount: x.amount, usd: x.usd, from: x.from, to: x.to, title: x.title })),
-        note: d.data.length ? undefined : 'No transfers match these filters in the stored window (90 days).',
+        note: d.data.length ? undefined : 'No transfers match these filters in the stored window.',
         url: absUrl(`/${chain}/whales`, site),
         as_of: now(),
       });

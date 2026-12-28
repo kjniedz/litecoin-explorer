@@ -207,15 +207,15 @@ export function AdvertisePage(props: { email?: string; note?: Child }) {
             <tbody>
               <tr>
                 <td>LitecoinScan or DogecoinScan</td>
-                <td class="n">$300 to $900</td>
+                <td class="r nowrap">$300 to $900</td>
               </tr>
               <tr>
                 <td>BellscoinScan, PepecoinScan or DingocoinScan</td>
-                <td class="n">$100 to $300</td>
+                <td class="r nowrap">$100 to $300</td>
               </tr>
               <tr>
                 <td>Family bundle (every chain site)</td>
-                <td class="n">$800 to $2,000</td>
+                <td class="r nowrap">$800 to $2,000</td>
               </tr>
             </tbody>
           </table>

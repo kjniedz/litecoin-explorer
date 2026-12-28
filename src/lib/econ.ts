@@ -71,8 +71,8 @@ export function avgBlockSeconds(blocks: { height: number; timestamp: number }[])
 
 /** DOGE subsidy schedule for the reward table (koinu, null = random era). */
 export const DOGE_ERAS: { from: number; to: number | null; reward: string; note: string }[] = [
-  { from: 1, to: 99_999, reward: '0 to 1,000,000', note: 'Random reward per block, seeded from the previous block hash.' },
-  { from: 100_000, to: 144_999, reward: '0 to 500,000', note: 'Random reward, half the old maximum.' },
+  { from: 1, to: 99_999, reward: '1 to 1,000,000', note: 'Random reward per block, seeded from the previous block hash.' },
+  { from: 100_000, to: 144_999, reward: '1 to 500,000', note: 'Random reward, half the old maximum.' },
   { from: 145_000, to: 199_999, reward: '250,000', note: 'Random rewards end; fixed rewards start at the same fork as DigiShield difficulty.' },
   { from: 200_000, to: 299_999, reward: '125,000', note: 'Halving.' },
   { from: 300_000, to: 399_999, reward: '62,500', note: 'Halving.' },
@@ -95,15 +95,15 @@ export const CONVERT_AMOUNTS: Record<'ltc' | 'doge', number[]> = {
   ltc: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 25, 50, 100, 250, 500, 1000, 5000, 10000, 100000],
   doge: [1, 10, 50, 100, 200, 420, 500, 1000, 2000, 5000, 10000, 25000, 50000, 69420, 100000, 250000, 500000, 1000000, 10000000, 1000000000],
 };
-
 /** URL slug for an amount: 0.5 -> "0.5", 1000000 -> "1000000". */
-export const amountSlug = (n: number) => String(n);
+/** Plain decimal (never exponent notation), at most 8 decimals, the smallest unit. */
+export const amountSlug = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(8).replace(/0+$/, '').replace(/\.$/, ''));
 
 export function parseConvertSlug(slug: string, ticker: string): number | null {
   const m = slug.toLowerCase().match(new RegExp(`^(\\d+(?:\\.\\d+)?)-${ticker.toLowerCase()}-to-usd$`));
   if (!m) return null;
   const n = Number(m[1]);
-  return Number.isFinite(n) && n > 0 ? n : null;
+  return Number.isFinite(n) && n >= 1e-8 && n <= 1e15 ? n : null;
 }
 
 /** "1,000,000" / "0.25" with no trailing zeros. */

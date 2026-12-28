@@ -227,7 +227,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
     const card = parseCardPath(p);
     if (card) {
       if (!looksLikeAddress(card.address, c)) return new Response('not found', { status: 404 });
-      return await edgeCached(req, ctx, 3600, async () => cardResponse(site.id, card.fmt, await altRank(c, site, src, deps, ctx, card.address)));
+      return await edgeCached(req, ctx, 3600, async () => cardResponse(site.id, card.fmt, await altRank(c, site, src, deps, ctx, card.address)), []);
     }
     if (p === '/') {
       return await edge(req, ctx, 30, async () => {
@@ -507,7 +507,7 @@ async function handle(c: ChainConf, site: Site, req: Request, ctx: ExecutionCont
 
     // Static files and anything else: let the family fallback decide (404 page).
     if (p.includes('.') || p.startsWith('/notify')) return null;
-    return page(site, c, deps, p, 'Not found', <NotFoundCard site={c.id} body={`There is no ${site.name} page at this address. Search the ${c.name} chain, or try one of these.`} placeholder={`Search ${c.name}: address, tx or block`} />, { noindex: true }, 404);
+    return page(site, c, deps, p, 'Not found', <NotFoundCard site={c.id} body={`There is no ${site.name} page at this address. Search the ${c.name} chain, or try one of these.`} placeholder="Address, tx or block" />, { noindex: true }, 404);
   } catch (e) {
     if (e instanceof NotFound) return notFound(site, c, deps, p, `Nothing on the ${c.name} chain matches that.`);
     const rid = requestId(req);
