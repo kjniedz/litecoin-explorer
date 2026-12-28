@@ -5,7 +5,7 @@
 //   bellscoinscan.com     Bellscoin explorer
 //   pepecoinscan.com      Pepecoin explorer
 //   dingocoinscan.com     Dingocoin explorer
-//   litvmscan.com         LitVM (Litecoin's ZK L2), coming soon until mainnet
+//   litvmscan.com         LitVM (Litecoin's smart contract L2), testnet until mainnet
 // Inside the code, links between sites are written as /{siteId}/path and resolved to the right
 // origin by the response rewriter in worker.tsx (see absUrl below).
 
@@ -108,7 +108,7 @@ export const SITES: Record<SiteId, Site> = {
     accent: '#5a4fcf',
     accent2: '#7b70e6',
     owners: 'LitVM, the Litecoin Foundation, the Litecoin Project, Zeeve, Succinct or any LitVM bridge',
-    tagline: 'Explorer for LitVM, the zero-knowledge layer 2 for Litecoin.',
+    tagline: 'Explorer for LitVM, the smart contract layer 2 for Litecoin.',
   },
 };
 

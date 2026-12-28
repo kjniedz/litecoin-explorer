@@ -58,7 +58,7 @@ function LitvmHome(props: { site: Site; net: LitvmNet; stats: TestnetStats | nul
       <HeroBand
         kicker={<span class="chip soon-chip">Mainnet coming soon</span>}
         title="LitVM explorer"
-        lead="LitVM is the zero-knowledge layer 2 for Litecoin: EVM smart contracts with zkLTC as gas, settled back to Litecoin. Its mainnet is not live yet. LitVMScan will index it from day one."
+        lead="LitVM is the smart contract layer 2 for Litecoin: EVM contracts with zkLTC, bridged LTC, as gas. Its mainnet is not live yet. LitVMScan already reads the testnet block by block and will index mainnet from day one."
       >
         <SignupForm button="Notify me" note={<>One email when LitVM mainnet and {site.name} go live. No spam, no sharing.</>} />
         <NotifyResult done={props.done} error={props.error} />
@@ -137,9 +137,9 @@ registerChain('litvm', async (site, req, ctx, deps) => {
     cachedJson<TestnetStats>(`${TESTNET}/api/v2/stats`, 120, ctx),
     cachedJson<TestnetBlock[]>(`${TESTNET}/api/v2/main-page/blocks`, 30, ctx),
   ]);
-  return renderSite(site, deps, '/', 'LitVM explorer for the Litecoin ZK layer 2', <LitvmHome site={site} net={net} stats={stats} blocks={Array.isArray(blocks) ? blocks : []} {...notifyNote(url)} />, {
+  return renderSite(site, deps, '/', 'LitVM explorer for the Litecoin smart contract layer 2', <LitvmHome site={site} net={net} stats={stats} blocks={Array.isArray(blocks) ? blocks : []} {...notifyNote(url)} />, {
     noindex: url.searchParams.has('notify'),
-    description: 'LitVMScan is the explorer for LitVM, the zero-knowledge layer 2 for Litecoin. Mainnet is coming soon: live testnet numbers now, and a launch alert by email.',
+    description: 'LitVMScan is the explorer for LitVM, the smart contract layer 2 for Litecoin. Mainnet is coming soon: live testnet blocks and transactions now, and a launch alert by email.',
     // No SearchAction: LitVMScan has no search until mainnet.
     jsonld: [websiteLd(site.name, origin(site.id), site.tagline, false), organizationLd(site.name, origin(site.id), `${origin(site.id)}/icon-litvm-512.png`)],
   });

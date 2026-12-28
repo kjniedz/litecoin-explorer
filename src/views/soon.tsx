@@ -96,7 +96,7 @@ const SOON_COPY: Partial<Record<SiteId, { lead: string; points: string[] }>> = {
     points: ['Address balances and full history', 'Rich list and address labels', 'Which pool merge-mined each block', 'A free API for DINGO'],
   },
   litvm: {
-    lead: 'LitVM is the zero-knowledge layer 2 for Litecoin. Its mainnet is not live yet. LitVMScan will index it from day one.',
+    lead: 'LitVM is the smart contract layer 2 for Litecoin. Its mainnet is not live yet. LitVMScan will index it from day one.',
     points: ['Blocks, transactions, addresses and tokens', 'zkLTC bridge flows to and from Litecoin', 'Verified contracts and token holders', 'The same free API and MCP server as the rest of the family'],
   },
 };

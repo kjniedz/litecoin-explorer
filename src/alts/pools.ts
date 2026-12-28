@@ -11,8 +11,8 @@
 // each chain uses today rather than what a README says.
 import type { Run } from './http';
 
-export type WatchId = 'pep' | 'dingo' | 'lky' | 'crc' | 'trmp';
-type WatchSrc = { kind: 'iquidus-json' | 'iquidus-raw' | 'esplora-raw'; base: string };
+export type WatchId = 'pep' | 'dingo' | 'lky' | 'crc' | 'trmp' | 'soq';
+type WatchSrc = { kind: 'iquidus-json' | 'iquidus-raw' | 'esplora-raw' | 'btcrpc'; base: string };
 
 export const WATCH: Record<WatchId, WatchSrc> = {
   pep: { kind: 'iquidus-raw', base: 'https://pepeblocks.com' },
@@ -20,6 +20,7 @@ export const WATCH: Record<WatchId, WatchSrc> = {
   lky: { kind: 'esplora-raw', base: 'https://luckyscan.org/api' },
   crc: { kind: 'esplora-raw', base: 'https://crc-api.s3na.xyz' },
   trmp: { kind: 'iquidus-json', base: 'https://explorer.trumpow.meme' },
+  soq: { kind: 'btcrpc', base: 'https://xplorer.soqu.org/api' },
 };
 export const WATCH_IDS = Object.keys(WATCH) as WatchId[];
 
@@ -116,7 +117,7 @@ interface Seen {
 }
 
 async function tipOf(run: Run, s: WatchSrc): Promise<number> {
-  const t = s.kind === 'esplora-raw' ? await run.get(`${s.base}/blocks/tip/height`) : await run.get(`${s.base}/api/getblockcount`);
+  const t = s.kind === 'esplora-raw' || s.kind === 'btcrpc' ? await run.get(`${s.base}/blocks/tip/height`) : await run.get(`${s.base}/api/getblockcount`);
   const n = Number(t.trim());
   if (!Number.isInteger(n) || n <= 0) throw new Error(`bad tip from ${s.base}`);
   return n;
@@ -126,9 +127,12 @@ async function readBlock(run: Run, s: WatchSrc, height: number): Promise<Seen> {
   let script: Uint8Array | null;
   let version: number;
   let time: number;
-  if (s.kind === 'iquidus-json') {
-    const hash = (await run.get(`${s.base}/api/getblockhash?index=${height}`)).trim().replace(/^"|"$/g, '');
-    const d = await run.json<{ version: number; time: number; auxpow?: { tx?: { vin?: { coinbase?: string }[] } } }>(`${s.base}/api/getblock?hash=${hash}`);
+  if (s.kind === 'iquidus-json' || s.kind === 'btcrpc') {
+    type J = { version: number; time: number; auxpow?: { tx?: { vin?: { coinbase?: string }[] } } };
+    const d =
+      s.kind === 'btcrpc'
+        ? await run.json<J>(`${s.base}/block/${height}`)
+        : await run.json<J>(`${s.base}/api/getblock?hash=${(await run.get(`${s.base}/api/getblockhash?index=${height}`)).trim().replace(/^"|"$/g, '')}`);
     version = d.version;
     time = d.time;
     const cb = d.auxpow?.tx?.vin?.[0]?.coinbase;

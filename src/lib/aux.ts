@@ -17,9 +17,9 @@ import { cachedFetch, NotFound, type Ctx } from './chain';
 import { kvGet, kvSet } from './kv';
 import type { SiteId } from './sites';
 
-export type AuxId = 'ltc' | 'doge' | 'bells' | 'pep' | 'dingo' | 'lky' | 'jkc' | 'shic' | 'trmp' | 'crc';
+export type AuxId = 'ltc' | 'doge' | 'bells' | 'pep' | 'dingo' | 'lky' | 'jkc' | 'shic' | 'trmp' | 'crc' | 'soq';
 
-type Source = { kind: 'esplora'; base: string } | { kind: 'iquidus'; base: string } | { kind: 'shic'; base: string } | null;
+type Source = { kind: 'esplora'; base: string } | { kind: 'iquidus'; base: string } | { kind: 'shic'; base: string } | { kind: 'btcrpc'; base: string } | null;
 
 export interface AuxCoin {
   id: AuxId;
@@ -42,6 +42,15 @@ export interface AuxCoin {
   bigPool?: boolean;
 }
 
+/**
+ * Junkcoin miners' share of the base reward (junkcoin.cpp schedule; random bonus blocks ignored): 20% of the
+ * base goes to the development fund for heights above 365,000 up to 3,547,800, enforced by consensus.
+ */
+function jkcMinerReward(h: number): number {
+  const base = h < 1_182_600 ? 6.25 : h < 1_971_000 ? 3.125 : h < 2_759_400 ? 1.5625 : h < 3_547_800 ? 0.78125 : 0.390625;
+  return h > 365_000 && h <= 3_547_800 ? base * 0.8 : base;
+}
+
 export const AUX: AuxCoin[] = [
   { id: 'ltc', name: 'Litecoin', ticker: 'LTC', gecko: 'litecoin', blockSeconds: 150, reward: 6.25, fixedReward: (h) => 50 / 2 ** Math.floor(h / 840_000), source: { kind: 'esplora', base: 'https://litecoinspace.org/api' }, site: 'ltc', parent: true },
   { id: 'doge', name: 'Dogecoin', ticker: 'DOGE', gecko: 'dogecoin', blockSeconds: 60, reward: 10_000, fixedReward: () => 10_000, source: { kind: 'esplora', base: 'https://doge-mainnet-api.nintondo.io' }, site: 'doge', bigPool: true },
@@ -49,10 +58,11 @@ export const AUX: AuxCoin[] = [
   { id: 'pep', name: 'Pepecoin', ticker: 'PEP', gecko: 'pepecoin-network', blockSeconds: 60, reward: 10_000, source: { kind: 'esplora', base: 'https://pepe-mainnet-api.nintondo.io' }, site: 'pep', bigPool: true },
   { id: 'dingo', name: 'Dingocoin', ticker: 'DINGO', gecko: 'dingocoin', blockSeconds: 60, reward: 10_000, source: { kind: 'iquidus', base: 'https://explorer.dingocoin.com' }, site: 'dingo', bigPool: true },
   { id: 'lky', name: 'Luckycoin', ticker: 'LKY', gecko: 'luckycoin', blockSeconds: 60, reward: 1.375, source: { kind: 'esplora', base: 'https://luckyscan.org/api' }, explorer: 'https://luckyscan.org/', bigPool: true },
-  { id: 'jkc', name: 'Junkcoin', ticker: 'JKC', gecko: 'junkcoin', blockSeconds: 60, reward: 3.125, source: { kind: 'iquidus', base: 'https://explorer.junk-coin.com' }, explorer: 'https://explorer.junk-coin.com/' },
+  { id: 'jkc', name: 'Junkcoin', ticker: 'JKC', gecko: 'junkcoin', blockSeconds: 60, reward: 2.5, fixedReward: jkcMinerReward, source: { kind: 'iquidus', base: 'https://explorer.junk-coin.com' }, explorer: 'https://explorer.junk-coin.com/' },
   { id: 'shic', name: 'Shibacoin', ticker: 'SHIC', gecko: 'shibacoin', blockSeconds: 60, reward: 10_000, source: { kind: 'shic', base: 'https://explorer.shibapow.com/api/v1' }, explorer: 'https://explorer.shibapow.com/' },
   { id: 'trmp', name: 'TrumPOW', ticker: 'TRMP', gecko: 'trumpow', blockSeconds: 60, reward: 10_000, source: { kind: 'iquidus', base: 'https://explorer.trumpow.meme' }, explorer: 'https://explorer.trumpow.meme/' },
-  { id: 'crc', name: 'CraftCoin', ticker: 'CRC', gecko: 'craftcoin', blockSeconds: null, reward: null, source: null },
+  { id: 'crc', name: 'CraftCoin', ticker: 'CRC', gecko: 'craftcoin', blockSeconds: null, reward: 2, fixedReward: () => 2, source: { kind: 'esplora', base: 'https://crc-api.s3na.xyz' }, explorer: 'https://crc-api.s3na.xyz/' },
+  { id: 'soq', name: 'Soqucoin', ticker: 'SOQ', gecko: 'soqucoin', blockSeconds: 60, reward: 100_000, fixedReward: (h) => (h >= 1_000_000 ? 2_500 : 100_000 / 2 ** Math.floor(h / 250_000)), source: { kind: 'btcrpc', base: 'https://xplorer.soqu.org/api' }, explorer: 'https://xplorer.soqu.org/', bigPool: true },
 ];
 
 export const AUX_BY_ID = Object.fromEntries(AUX.map((c) => [c.id, c])) as Record<AuxId, AuxCoin>;
@@ -108,10 +118,18 @@ async function chainStat(c: AuxCoin, ctx?: Ctx): Promise<Omit<AuxStat, 'id' | 'p
     const out = cb?.[0]?.vin[0]?.is_coinbase ? cb[0].vout.reduce((a, o) => a + o.value, 0) : 0;
     return { difficulty, reward: out > 0 ? out / 1e8 : c.reward, rewardLive: out > 0, height: Number(tip.height) };
   }
+  if (s.kind === 'btcrpc') {
+    // BTC RPC Explorer: the tip block JSON carries difficulty and the subsidy in whole coins.
+    const h = Number((await getText(`${s.base}/blocks/tip/height`, TTL, ctx)).trim());
+    const blk = await getJson<{ height: number; difficulty: number; subsidy?: number }>(`${s.base}/block/${h}`, TTL, ctx);
+    const reward = c.fixedReward ? c.fixedReward(blk.height) : finite(blk.subsidy) ?? c.reward;
+    return { difficulty: finite(blk.difficulty), reward, rewardLive: true, height: blk.height };
+  }
   // eIquidus
   const [d, h] = await Promise.all([getText(`${s.base}/api/getdifficulty`, TTL, ctx), getText(`${s.base}/api/getblockcount`, TTL, ctx)]);
   const difficulty = finite(Number(d));
   const height = finite(Number(h));
+  if (c.fixedReward && height) return { difficulty, reward: c.fixedReward(height), rewardLive: true, height };
   let reward = c.reward;
   let rewardLive = false;
   if (height) {
@@ -155,6 +173,7 @@ const NONKYC: Record<string, string> = {
   shibacoin: 'SHIC_USDT',
   trumpow: 'TRMP_USDT',
   craftcoin: 'CRC_USDT',
+  soqucoin: 'SOQ_USDT',
 };
 
 /**

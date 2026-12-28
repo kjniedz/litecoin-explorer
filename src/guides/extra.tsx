@@ -122,53 +122,56 @@ export function litvmGuide(): Guide {
   return {
     slug: 'what-is-litvm',
     title: 'What is LitVM?',
-    seoTitle: 'What Is LitVM? The Litecoin ZK Layer 2 Explained',
-    description: 'LitVM is a zero-knowledge, EVM compatible layer 2 for Litecoin with zkLTC as gas. What it is, how the bridge works, the LiteForge testnet and what to watch before mainnet.',
-    blurb: 'The zero-knowledge layer 2 for Litecoin, its zkLTC bridge and the testnet.',
+    seoTitle: 'What Is LitVM? The Litecoin Smart Contract Layer 2',
+    description: 'LitVM is an EVM layer 2 for Litecoin with zkLTC as gas, rebuilt in late 2026 on Arbitrum Orbit. How it works, the zkLTC bridge, the LiteForge testnet and mainnet status.',
+    blurb: 'The smart contract layer 2 for Litecoin, its zkLTC bridge and the testnet.',
     faq: [
-      ['Is LitVM live?', 'LitVM runs a public testnet. Its mainnet had not launched when this guide was written; testnet coins have no value.'],
-      ['What is zkLTC?', 'The gas token of LitVM. It is designed as a 1:1 representation of LTC locked on the Litecoin chain and bridged with zero-knowledge proofs.'],
-      ['Is LitVM part of Litecoin Core?', 'No. LitVM is a separate network built on top of Litecoin. Litecoin itself does not change and does not need to upgrade for it.'],
+      ['Is LitVM live?', 'LitVM runs a public testnet, LiteForge (chain ID 4441). Its mainnet chain ID and RPC had not been published when this guide was updated in December 2026, and testnet coins have no value.'],
+      ['What is zkLTC?', 'The gas token of LitVM: a representation of LTC brought over from the Litecoin chain through the Charms bridge.'],
+      ['What is LitVM built on?', 'Since LitVM V2 (October 2026) it is an Arbitrum Orbit chain running Nitro, settling on Ethereum, with Succinct for proving and Espresso for sequencing. The first design, shown in 2025, used Polygon CDK and BitcoinOS.'],
+      ['Is LitVM part of Litecoin Core?', 'No. LitVM is a separate network. Litecoin itself does not change and does not need an upgrade for it.'],
     ],
     body: () => (
       <>
         <p class="lead">
-          LitVM is a layer 2 network for Litecoin: a separate chain that runs Ethereum-style smart contracts, uses zkLTC (bridged LTC) to pay for gas, and relies on zero-knowledge proofs to connect back to Litecoin. Its testnet is public; mainnet is still to come.
+          LitVM is a layer 2 network for Litecoin: a separate chain that runs Ethereum-style smart contracts and uses zkLTC, LTC brought over from Litecoin, to pay for gas. Its public testnet runs today; mainnet is still to come.
         </p>
         <h2>Why a layer 2</h2>
         <p>
-          Litecoin's base layer deliberately keeps a small scripting language, like Bitcoin. That keeps it simple and robust but rules out general smart contracts such as lending markets, exchanges or token issuance with complex rules. A layer 2 adds those capabilities on a separate chain while LTC stays the asset that is used and secured.
+          Litecoin's base layer deliberately keeps a small scripting language, like Bitcoin. That keeps it simple and robust but rules out general smart contracts such as lending markets, exchanges or tokens with complex rules. A layer 2 adds those on a separate chain while LTC stays the asset people use.
         </p>
-        <h2>How it is built</h2>
+        <h2>How it is built (LitVM V2)</h2>
         <p>
-          LitVM was announced at the Litecoin Summit in 2025. Public announcements describe it as built with Polygon's Chain Development Kit (CDK), with the bridge provided by BitcoinOS, whose Grail bridge uses zero-knowledge proofs to verify movements between Litecoin and the layer 2. The chain is EVM compatible, so Ethereum tools, wallets such as MetaMask and Solidity contracts work with a change of network settings.
+          According to the LitVM documentation, LitVM V2 is an Arbitrum Orbit chain that runs Arbitrum's Nitro execution engine and settles on Ethereum. Value travels from Litecoin through Charms, which issues zkLTC, then via Ethereum and Arbitrum to LitVM. Succinct provides the zero-knowledge proving and Espresso the sequencing. Because the chain is EVM compatible, MetaMask, Solidity contracts and the usual Ethereum tools work after adding the network.
         </p>
-        <h2>Layer 2, not a sidechain or a fork</h2>
-        <p>
-          LitVM does not change Litecoin's rules and does not create a new coin out of thin air for gas: zkLTC is meant to be backed by LTC locked on Litecoin. That is what separates a layer 2 from an independent chain that merely carries a Litecoin-like name. The aim is that the validity of withdrawals is proven cryptographically, rather than trusted to a federation of signers, though how close a given release comes to that ideal is something to check in its documentation.
-        </p>
+        <h2>How it got here</h2>
+        <ul>
+          <li>May to June 2025: Lunar Digital Assets presents LitVM at the Litecoin Summit, with the Litecoin Foundation's backing. The first design used Polygon's Chain Development Kit and the BitcoinOS bridge.</li>
+          <li>April 2026: the public testnet, LiteForge, goes live.</li>
+          <li>27 October 2026: LitVM V2 is announced, moving the chain to Arbitrum Orbit with Charms for the Litecoin link.</li>
+          <li>11 November 2026: the testnet infrastructure moves from Caldera to Zeeve, keeping chain ID 4441 and zkLTC as gas.</li>
+        </ul>
         <h2>zkLTC and the bridge</h2>
         <p>
-          LTC moved to LitVM is locked on the Litecoin chain and represented one to one as zkLTC, which is also the gas token. Withdrawing burns zkLTC on LitVM and releases LTC on Litecoin. The zero-knowledge proofs are what let the Litecoin side accept that a withdrawal is valid without trusting a single operator. As with any bridge, the security of the locked coins depends on how the bridge is implemented, so read the bridge documentation before moving real value.
+          zkLTC is the gas token and the form LTC takes on LitVM. Moving back releases LTC on Litecoin. As with any bridge, the safety of the locked coins depends on how the bridge is built and who can act on it, so read the bridge documentation before moving real value.
         </p>
         <h2>The LiteForge testnet</h2>
         <p>
-          The public testnet, LiteForge, opened in 2026 and moved its infrastructure to Zeeve in November 2026, keeping chain ID 4441 and zkLTC as gas. Testnet zkLTC comes from faucets and has no value. The <a href="/">LitVMScan home page</a> shows live testnet height, transactions and addresses from the public testnet explorer.
+          LiteForge uses chain ID 4441 with zkLTC as gas; testnet zkLTC comes from the official faucet and has no value. <a href="/">LitVMScan</a> already reads it: <a href="/blocks">latest blocks</a>, and every block, transaction and address page, so the explorer is ready on mainnet day.
         </p>
-        <h2>What LitVMScan will show</h2>
+        <h2>What LitVMScan shows</h2>
         <ul>
-          <li>Blocks, transactions, addresses, token transfers and contracts from the first mainnet block.</li>
-          <li>Bridge flows between Litecoin and LitVM, matched with the Litecoin side on LitecoinScan.</li>
-          <li>The same free API, address labels and MCP server as the rest of the ScryptScan family.</li>
+          <li>Blocks, transactions, addresses, token balances and contracts, today on testnet and from the first mainnet block.</li>
+          <li>Later: bridge flows between Litecoin and LitVM, matched with the Litecoin side on LitecoinScan, plus the same free API and address labels as the rest of the ScryptScan family.</li>
         </ul>
         <h2>Staying safe before mainnet</h2>
         <ul>
-          <li>There is no LitVM mainnet token to buy on the testnet. Anyone selling testnet coins or "early access" is not legitimate.</li>
-          <li>Check network settings against official LitVM announcements, not links in direct messages.</li>
+          <li>Testnet coins have no value. Anyone selling testnet zkLTC or "early access" is not legitimate.</li>
+          <li>Take network settings only from official LitVM documentation, never from links in direct messages.</li>
           <li>LitVMScan is independent and not affiliated with LitVM, the Litecoin Foundation or the bridge operators.</li>
         </ul>
         <p class="muted small">
-          Related: <a href="/">LitVMScan</a> · <a href="/ltc/learn" >Litecoin guides on LitecoinScan</a> · <a href="/ltc/learn/mweb">Litecoin MWEB explained</a>
+          Related: <a href="/">LitVMScan</a> · <a href="/ltc/learn">Litecoin guides on LitecoinScan</a> · <a href="/ltc/learn/mweb">Litecoin MWEB explained</a>
         </p>
       </>
     ),
@@ -249,7 +252,7 @@ export function scryptCoinsGuide(): Guide {
     seoTitle: 'Scrypt Coins Directory: Litecoin and Merge-Mined Chains',
     description: 'The main Scrypt proof of work coins in one table: Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin, with block time, reward schedule, merge-mining start and explorer links.',
     blurb: 'Litecoin and the chains merge-mined with it, side by side.',
-    related: ['what-is-merge-mining', 'scrypt-history'],
+    related: ['what-is-merge-mining', 'scrypt-history', 'other-scrypt-chains'],
     body: () => (
       <>
         <p class="lead">
@@ -306,7 +309,7 @@ export function scryptCoinsGuide(): Guide {
         </p>
         <h2>Other merge-mined Scrypt coins</h2>
         <p>
-          F2Pool also pays Luckycoin and, since December 2026, Soqucoin alongside Litecoin. Junkcoin, Shibacoin, TrumPOW and CraftCoin still accept merge-mined blocks but lost F2Pool support in July 2026. ScryptScan tracks their price and difficulty on the <a href="/merge-mining">merge-mining dashboard</a> but does not run explorers for them.
+          F2Pool also pays Luckycoin and, since December 2026, Soqucoin alongside Litecoin. Junkcoin, Shibacoin, TrumPOW and CraftCoin still accept merge-mined blocks but lost F2Pool's public pools in July 2026 (the <a href="/pools">pool watch</a> shows who still mines them). Scrypt chains outside this family, such as DigiByte, are in <a href="/learn/other-scrypt-chains">other Scrypt chains</a>. ScryptScan tracks their price and difficulty on the <a href="/merge-mining">merge-mining dashboard</a> but does not run explorers for them.
         </p>
         <h2>How these chains relate</h2>
         <p>
@@ -314,7 +317,7 @@ export function scryptCoinsGuide(): Guide {
         </p>
         <h2>And LitVM</h2>
         <p>
-          LitVM is not a Scrypt coin but a zero-knowledge layer 2 for Litecoin, with zkLTC as gas. <a href="/litvm">LitVMScan</a> tracks its testnet and will index mainnet.
+          LitVM is not a Scrypt coin but a smart contract layer 2 for Litecoin, with zkLTC as gas. <a href="/litvm">LitVMScan</a> tracks its testnet and will index mainnet.
         </p>
         <p class="muted small">
           ScryptScan is independent and not affiliated with any of these projects. Related: <a href="/learn/what-is-merge-mining">What is merge mining?</a>

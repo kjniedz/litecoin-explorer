@@ -182,8 +182,7 @@ export function MergeMiningPage(props: { dash: AuxDash }) {
           </table>
         </div>
         <p class="muted small">
-          Difficulty is the mean of the last 10 blocks where the chain API lists them (aux chain difficulty swings block to block). Per GH/s per day = 1 GH/s / (difficulty x 2^32) x 86,400 x block reward x price. * reward not read live, documented value shown. CraftCoin has no
-          public explorer we could find, so its difficulty is unknown. Totals count only Litecoin and the aux coins a big pool still pays (aux, no big pool rows are left out). Prices: CoinGecko.
+          Difficulty is the mean of the last 10 blocks where the chain API lists them (aux chain difficulty swings block to block). Per GH/s per day = 1 GH/s / (difficulty x 2^32) x 86,400 x block reward x price. * reward not read live, documented value shown. Junkcoin shows the miners' 80%; the other 20% goes to its development fund by consensus. Totals count only Litecoin and the aux coins a big pool still pays (aux, no big pool rows are left out). Prices: CoinGecko.
         </p>
         <p>
           <a class="btn" href="/calculator">Open the calculator</a> <a class="btn ghost" href="/tracker">Track your payouts</a>
@@ -708,7 +707,7 @@ export function MiningPromo() {
     <section class="features">
       <div>
         <h2>Merge-mining dashboard</h2>
-        <p class="muted">Live price, difficulty and block reward for Litecoin and all nine chains merge-mined with it, plus which pools pay the aux coins.</p>
+        <p class="muted">Live price, difficulty and block reward for Litecoin and the ten chains merge-mined with it, plus which pools pay the aux coins.</p>
         <a href="/merge-mining">Merge mining</a>
       </div>
       <div>

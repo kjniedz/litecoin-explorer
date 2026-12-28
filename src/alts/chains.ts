@@ -158,5 +158,6 @@ export const RATES: Record<string, [number, number]> = {
   'explorer.trumpow.meme': [1, 1],
   'explorer.junk-coin.com': [1, 1],
   'explorer.shibapow.com': [1, 1],
+  'xplorer.soqu.org': [1, 1],
   'doge-mainnet-api.nintondo.io': [2, 2],
 };

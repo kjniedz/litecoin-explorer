@@ -25,7 +25,7 @@ export function scryptHistoryGuide(): Guide {
     seoTitle: 'Scrypt Coin History: Litecoin, Dogecoin and the Rest',
     description: 'When every Scrypt coin was really created, read from each chain: Tenebrix, Litecoin, Junkcoin, Luckycoin, Bellscoin, Dogecoin and the merge-mined coins up to 2026.',
     blurb: 'From Tenebrix in 2011 to the 2026 merge-mining lineup, with dates read from each chain.',
-    related: ['scrypt-coins', 'what-is-merge-mining'],
+    related: ['scrypt-coins', 'dead-scrypt-coins', 'what-is-merge-mining'],
     faq: [
       ['What was the first Scrypt coin?', 'Tenebrix, announced on 26 September 2011. It carried a large premine and faded quickly. Litecoin, launched two weeks later by Charlie Lee, was the first Scrypt coin to last.'],
       ['When did Dogecoin launch?', 'The Dogecoin genesis block is timestamped 6 December 2013, but block 1 was mined on 8 December 2013 UTC, the same minute the launch announcement went up.'],
@@ -119,7 +119,7 @@ export function scryptHistoryGuide(): Guide {
 
         <h2>2026: the shakeout</h2>
         <p>
-          On 3 July 2026 F2Pool closed its Junkcoin, CraftCoin, Shibacoin and TrumPOW pools, and Binance Pool shut down entirely on 10 November 2026. As of December 2026 F2Pool merge-mines Dogecoin, Bellscoin, Pepecoin, Dingocoin, Luckycoin and the newest arrival, Soqucoin, alongside Litecoin. The lesson from fifteen years of Scrypt coins is simple: a chain lasts only as long as miners keep securing it.
+          On 3 July 2026 F2Pool closed its public Junkcoin, CraftCoin, Shibacoin and TrumPOW pools, and Binance Pool shut down entirely on 10 November 2026. The chains tell a subtler story: the <a href="/pools">pool watch</a> still finds F2Pool's tag on most TrumPOW and CraftCoin blocks, so it keeps mining them without paying its miners for them. As of December 2026 F2Pool merge-mines Dogecoin, Bellscoin, Pepecoin, Dingocoin, Luckycoin and the newest arrival, Soqucoin, alongside Litecoin. The lesson from fifteen years of Scrypt coins is simple: a chain lasts only as long as miners keep securing it.
         </p>
 
         <h2>What comes next</h2>
@@ -127,6 +127,141 @@ export function scryptHistoryGuide(): Guide {
           The next chapter may not be a new coin at all. LitVM brings smart contracts to Litecoin, and its testnet has been running since April 2026 with mainnet still pending. Follow it on <a href="/litvm">LitVMScan</a>, see what every chain pays today on the <a href="/merge-mining">merge-mining dashboard</a> and compare them in the <a href="/learn/scrypt-coins">Scrypt coins directory</a>.
         </p>
         <p class="muted small">ScryptScan is independent and not affiliated with any of these projects. Dates are from chain data, project code, announcement threads and pool notices.</p>
+      </>
+    ),
+  };
+}
+
+export function deadCoinsGuide(): Guide {
+  return {
+    slug: 'dead-scrypt-coins',
+    title: 'The Scrypt coin graveyard',
+    seoTitle: 'Dead Scrypt Coins: Tenebrix, Fairbrix and the Lost Chains',
+    description: 'The Scrypt coins that died or left Scrypt: Tenebrix, Fairbrix, the lost 2013 chains of Bellscoin, Junkcoin and CraftCoin, Coinye, Franko, Feathercoin and more.',
+    blurb: 'Tenebrix, Fairbrix, the lost 2013 chains and the coins that left Scrypt.',
+    related: ['scrypt-history', 'scrypt-coins'],
+    faq: [
+      ['What was the first Scrypt coin to die?', 'Fairbrix. Charlie Lee relaunched it without a premine on 2 October 2011, an attacker with more hashrate rewrote the chain within a day, and he moved on to Litecoin days later.'],
+      ['Can a dead coin come back?', 'Several did. Luckycoin resumed its 2013 chain in 2024. Bellscoin, Junkcoin and CraftCoin came back on their old genesis blocks, but their original 2013 blocks were lost, so the revived chains started again from block 1.'],
+      ['Why do Scrypt coins die?', 'Mostly for lack of hashrate. A small chain mined alone can be attacked cheaply or simply stops when miners leave. Merge mining with Litecoin is what keeps today\'s small Scrypt coins alive.'],
+    ],
+    body: () => (
+      <>
+        <p class="lead">
+          For every Scrypt coin still producing blocks, dozens are gone. Some were attacked, some abandoned, some sued out of existence, and a few switched to other algorithms. These are the ones that shaped the family.
+        </p>
+        <h2>The founders that failed (2011)</h2>
+        <h3>Tenebrix</h3>
+        <p>
+          Announced on 26 September 2011 as the first Scrypt coin, CPU-friendly and GPU-hostile, with an admitted premine of about 7 million coins. It was relaunched on Litecoin's code at the end of October 2011, but the premine never stopped costing it trust, and its code was last updated in May 2013.
+        </p>
+        <h3>Fairbrix</h3>
+        <p>
+          Charlie Lee relaunched a Tenebrix spinoff without the premine on 2 October 2011. It had too little hashrate, and someone with far more rewrote its chain within a day. Two days later he locked in his last checkpoint and turned to the project that worked: Litecoin, launched on 7 October.
+        </p>
+        <h2>The lost 2013 chains</h2>
+        <p>Four 2013 coins are mined again today, but only one kept its history.</p>
+        <ul>
+          <li>Luckycoin stalled at block 81,743 in November 2013. In August 2024 a community team restarted it from a 2013 backup at block 81,744, so its original blocks survive.</li>
+          <li>Bellscoin, Billy Markus's coin from November 2013, died around late 2014. The 2023 revival mined a new block 1 on the old genesis block; the 2013 blocks are gone.</li>
+          <li>Junkcoin, from May 2013 with an openly declared 1 million JKC premine, faded in the following years. Its 2024 revival also restarted from block 1.</li>
+          <li>CraftCoin, a 2013 currency for Minecraft servers, stopped being tracked by mining sites in June 2014 and was relaunched from its genesis block in December 2024.</li>
+        </ul>
+        <h2>Gone for good</h2>
+        <ul>
+          <li>Coinye (January 2014): a Scrypt coin built around Kanye West's name. His lawyers sued over the trademark and the developers abandoned it within weeks.</li>
+          <li>Franko (May 2013): a fast 30-second Scrypt coin, retired from mining trackers in 2017.</li>
+          <li>Infinitecoin (June 2013): a Litecoin fork with 30-second blocks and a supply of about 90.6 billion coins, now gone from mining trackers.</li>
+          <li>Megacoin (June 2013): a 42 million coin Scrypt chain that is still online but effectively dormant, with almost no trading.</li>
+        </ul>
+        <h2>Coins that left Scrypt</h2>
+        <p>Not every exit was a death. Some coins switched algorithms when Scrypt ASICs arrived in 2014.</p>
+        <ul>
+          <li>Feathercoin moved to NeoScrypt in October 2014, at block 432,000.</li>
+          <li>Elacoin moved to an adaptive Scrypt-N in September 2014.</li>
+          <li>Anoncoin, launched in June 2013 with built-in I2P support, hard forked to the GOST hash at block 871,111 in 2018.</li>
+          <li>Verge, one of whose five algorithms is Scrypt, plans to switch to proof of stake at block 9,780,000, expected in early 2027.</li>
+        </ul>
+        <h2>The lesson</h2>
+        <p>
+          A proof of work chain is only as alive as the hashrate behind it. Almost every Scrypt coin still running today survives because Litecoin pools merge-mine it, and the <a href="/pools">pool watch</a> shows which of them still have that support. Even that can change: in July 2026 F2Pool closed its public pools for four small coins.
+        </p>
+        <p class="muted small">
+          Sources: the original bitcointalk announcements, project code on GitHub, chain data and mining trackers; a few details (Coinye's lawsuit, when Bellscoin and Junkcoin went quiet) come from press reports. ScryptScan is independent and not affiliated with any of these projects.
+        </p>
+      </>
+    ),
+  };
+}
+
+export function otherScryptGuide(): Guide {
+  const rows: [string, string, string, string][] = [
+    ['DigiByte (DGB)', 'January 2014', 'One of five algorithms since block 145,000', '15-second blocks shared across the algorithms. Scrypt miners can mine DigiByte directly, but not merge-mine it.'],
+    ['Verge (XVG)', 'October 2014', 'One of five algorithms', 'The proof of work subsidy has run out, so miners earn fees only; a switch to proof of stake is planned at block 9,780,000.'],
+    ['Auroracoin (AUR)', 'January 2014', 'One of five algorithms since block 225,000', "Iceland's 2014 airdrop coin, still producing blocks."],
+    ['FLO (Florincoin)', 'June 2013', 'Scrypt only', '40-second blocks, used for data publishing; still producing blocks.'],
+    ['Worldcoin (WDC)', '2013', 'Scrypt only', 'Still producing blocks. Not related to the newer Worldcoin (WLD) token.'],
+    ['Novacoin (NVC)', 'February 2013', 'Scrypt proof of work plus proof of stake', 'Still producing blocks and releasing software.'],
+    ['Viacoin (VIA)', 'July 2014', 'Scrypt with AuxPoW, chain ID 0x0056', 'Still releasing software; block production looked irregular in December 2026.'],
+    ['Myriad (XMY)', '2014', 'One of five algorithms, AuxPoW chain ID 0x005a', 'Development quiet since 2021.'],
+  ];
+  return {
+    slug: 'other-scrypt-chains',
+    title: 'Scrypt chains beyond Litecoin merge mining',
+    seoTitle: 'Other Scrypt Coins: DigiByte, Verge, FLO and More',
+    description: 'Scrypt proof of work chains that are not merge-mined with Litecoin: DigiByte, Verge, Auroracoin, FLO, Worldcoin, Novacoin, Viacoin and Myriad, and which ones left Scrypt.',
+    blurb: 'DigiByte, Verge, FLO and the other Scrypt chains outside the merge-mining family.',
+    related: ['scrypt-coins', 'dead-scrypt-coins'],
+    faq: [
+      ['Can I mine DigiByte with a Litecoin miner?', 'Yes. Scrypt is one of DigiByte\'s five algorithms, so a Scrypt ASIC can mine it directly. It cannot merge-mine DigiByte with Litecoin, because DigiByte does not accept AuxPoW, so the hashrate goes to one or the other.'],
+      ['Which Scrypt coins are not on this list?', 'Feathercoin (NeoScrypt since 2014), Syscoin (SHA-256) and Monacoin (Lyra2REv2) are often listed as Scrypt coins but no longer use it, and never did in the last two cases.'],
+    ],
+    body: () => (
+      <>
+        <p class="lead">
+          The merge-mining family around Litecoin is the biggest group of Scrypt chains, but not the only one. These chains also use Scrypt proof of work, alone or alongside other algorithms, without being merge-mined with Litecoin.
+        </p>
+        <div class="table-wrap">
+          <table class="tbl sc-coins">
+            <thead>
+              <tr>
+                <th>Chain</th>
+                <th>Since</th>
+                <th>Scrypt role</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([n, since, role, note]) => (
+                <tr>
+                  <td>{n}</td>
+                  <td class="nowrap">{since}</td>
+                  <td>{role}</td>
+                  <td>{note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="muted small">Checked against each project's code and public block explorers in December 2026.</p>
+        <h2>Multi-algorithm chains</h2>
+        <p>
+          DigiByte, Verge, Auroracoin and Myriad split their blocks between several algorithms so no single kind of hardware dominates. For a Scrypt miner that means a share of the blocks, not all of them: DigiByte aims for an even split, and in a December 2026 sample of its last 1,010 blocks Scrypt found 101, about 10%.
+        </p>
+        <h2>Small Scrypt-only chains still running</h2>
+        <p>
+          GoldCoin, Catcoin, NewYorkCoin, Smileycoin, e-Gulden, Mooncoin, SexCoin, Bitmark, VirtaCoin and Canada eCoin were all still producing blocks in December 2026. Most are small, mined alone, and so more exposed to hashrate attacks than the merge-mined coins.
+        </p>
+        <h2>Often listed, but not Scrypt</h2>
+        <ul>
+          <li>Feathercoin switched to NeoScrypt in October 2014.</li>
+          <li>Syscoin is merge-mined with Bitcoin on SHA-256.</li>
+          <li>Monacoin uses Lyra2REv2.</li>
+        </ul>
+        <p>
+          For the chains that do merge-mine with Litecoin, see the <a href="/learn/scrypt-coins">Scrypt coins directory</a>, the <a href="/merge-mining">merge-mining dashboard</a> and the <a href="/auxpow-chain-ids">AuxPoW chain ID registry</a>. Coins that stopped altogether are in the <a href="/learn/dead-scrypt-coins">Scrypt coin graveyard</a>.
+        </p>
+        <p class="muted small">ScryptScan is independent and not affiliated with any of these projects.</p>
       </>
     ),
   };
