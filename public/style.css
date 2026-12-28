@@ -151,6 +151,8 @@ h1.small-h { font-size: 1.1rem; }
 
 /* tables */
 .table-wrap { overflow-x: auto; margin: 0 -4px; }
+/* Tables kept the quirks-mode line height (pages shipped without a doctype until 2026-12-28) */
+table { line-height: 1.2; }
 .tbl { width: 100%; border-collapse: collapse; }
 .tbl th { text-align: left; font-size: .76rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .tbl th.r { text-align: right; }
@@ -168,6 +170,8 @@ h1.small-h { font-size: 1.1rem; }
 .amt .unit { color: var(--muted); font-size: .8em; }
 .usd { color: var(--muted); }
 .addr-wrap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.tbl td.a > .addr-wrap { display: flex; } /* chips always sit on the line below the address */
+.tbl td.a > .addr-wrap > .addr:not(:last-child) { flex-basis: 100%; }
 .addr { word-break: break-all; }
 .addr.self { font-weight: 700; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }

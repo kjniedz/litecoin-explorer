@@ -84,7 +84,8 @@ function page(c: C, title: string, body: Child, opts: Partial<PageMeta> = {}, st
     coins: c.env.COIN_LINKS ?? null,
     ...opts,
   };
-  return c.html(<Layout meta={meta}>{body}</Layout>, status as 200);
+  // Without the doctype browsers fall back to quirks mode (forms gain a 1em bottom margin, etc).
+  return c.html('<!doctype html>' + String(<Layout meta={meta}>{body}</Layout>), status as 200);
 }
 
 const ts = () => Math.floor(Date.now() / 1000);
