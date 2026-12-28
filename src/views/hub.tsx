@@ -7,7 +7,7 @@ import { Card, SearchHero } from './ui';
 import { Logo } from './layout';
 import { SITES, type SiteId } from '../lib/sites';
 import type { AltSummary } from '../lib/hubtiles';
-import { MiningPromo } from './mining-hub';
+import { STRIP_SECONDS, type Strip } from '../lib/strip';
 
 export interface HubCoin {
   coin: Coin;
@@ -73,65 +73,193 @@ function ChainTile(props: { id: SiteId; price: number | null; height: number | n
   );
 }
 
-export function HubPage(props: { coins: HubCoin[]; site: string; alts?: HubAlt[] }) {
+export function HubPage(props: { coins: HubCoin[]; site: string; alts?: HubAlt[]; strip?: Strip | null }) {
   const ltc = props.coins.find((h) => h.coin.id === 'ltc');
+  const doge = props.coins.find((h) => h.coin.id === 'doge');
   const examples: [string, string][] = [];
   if (ltc?.stats?.height) examples.push([`Litecoin block ${num(ltc.stats.height)}`, `/search?q=${ltc.stats.height}`]);
-  if (ltc?.top[0]) examples.push([`${ltc.top[0].address.slice(0, 8)}…`, `/search?q=${ltc.top[0].address}`]);
+  if (ltc?.top[0]) examples.push([`${ltc.top[0].address.slice(0, 8)}...`, `/search?q=${ltc.top[0].address}`]);
   examples.push(['Binance', '/search?q=Binance']);
+  const alt = (id: SiteId) => (props.alts ?? []).find((a) => a.id === id);
+  const rows: LedgerRow[] = [
+    ...props.coins.map((h) => ({ id: h.coin.id as SiteId, price: h.stats?.price_usd || null, height: h.stats?.height || null, note: h.stats?.tx_24h ? `${compactNum(h.stats.tx_24h)} transactions a day` : '', role: h.coin.id === 'ltc' ? 'Parent chain' : 'Merge-mined' })),
+    ...(['bells', 'pep', 'dingo'] as SiteId[]).map((id) => {
+      const a = alt(id);
+      return { id, price: a?.s?.priceUsd ?? null, height: a?.s?.height ?? null, note: a?.s?.mempool ? `${num(a.s.mempool)} waiting in the mempool` : '', role: 'Merge-mined' };
+    }),
+    { id: 'litvm' as SiteId, price: null, height: null, note: 'Testnet; mainnet date not announced', role: 'Layer 2 on Litecoin' },
+  ];
   return (
-    <>
-      <SearchHero
-        title="Explorers for the Scrypt chains"
-        lead={<>{props.site} ranks the biggest addresses on Litecoin and the merge-mined Scrypt chains, labels who owns them and tracks every block. Paste an address, transaction id or block and it finds the right chain.</>}
-        placeholder="Search any chain: address, transaction, block or label"
-        hint="Litecoin, Dogecoin, Bellscoin, Pepecoin and Dingocoin"
-        examples={examples}
-      />
-      <div class="chain-tiles">
-        {props.coins.map((h) => (
-          <ChainTile
-            id={h.coin.id as SiteId}
-            price={h.stats?.price_usd || null}
-            height={h.stats?.height || null}
-            extra={h.stats?.tx_24h ? `${compactNum(h.stats.tx_24h)} txs/day` : undefined}
-            status={h.stats ? 'live' : 'down'}
-          />
-        ))}
-        {(props.alts ?? []).map((a) => (
-          <ChainTile id={a.id} price={a.s?.priceUsd ?? null} height={a.s?.height ?? null} extra={a.s?.mempool ? `${num(a.s.mempool)} in mempool` : undefined} status={a.s ? (a.stale ? 'stale' : 'live') : 'down'} />
-        ))}
-        <ChainTile id="litvm" price={null} height={null} status="soon" />
-      </div>
-      <div class="hub-grid">
-        {props.coins.map((h) => (
-          <HubCard h={h} />
-        ))}
-      </div>
-      <MiningPromo />
-      <section class="features">
+    <div class="h2">
+      <section class="h2-hero">
+        <h1 class="h2-title">Litecoin and the chains it secures</h1>
+        <p class="h2-lead">Explorers, rich lists with owners and mining data for Litecoin, Dogecoin and the Scrypt chains merge-mined with them. Paste an address, transaction or block and it finds the right chain.</p>
+        <form class="h2-search" action="/search" method="get" role="search">
+          <input name="q" type="search" placeholder="Address, transaction, block or label" aria-label="Search every chain" autocomplete="off" spellcheck={false} />
+          <button type="submit">Search</button>
+        </form>
+        <p class="h2-try">
+          Try{' '}
+          {examples.map(([t, href], i) => (
+            <>
+              {i ? ', ' : ''}
+              <a href={href}>{t}</a>
+            </>
+          ))}
+        </p>
+      </section>
+      {props.strip ? <BlockStrip strip={props.strip} /> : null}
+      <section class="h2-sec">
+        <h2 class="h2-h">The chains</h2>
+        <Ledger rows={rows} />
+      </section>
+      <section class="h2-sec h2-holders">
+        {[ltc, doge].map((h) => (h ? <Holders h={h} /> : null))}
+      </section>
+      <section class="h2-sec h2-dirs">
         <div>
-          <h2>Rich lists with owners</h2>
-          <p class="muted">The top 10,000 addresses on each chain, labelled with exchanges, funds and whales, with daily, weekly and monthly balance changes.</p>
-          <a href="/ltc/rich-list">Litecoin rich list</a> · <a href="/doge/rich-list">Dogecoin rich list</a>
+          <h2 class="h2-h">For miners</h2>
+          <ul>
+            <li><a href="/merge-mining">Merge mining</a> what every chain pays per GH/s today</li>
+            <li><a href="/solo">Solo blocks</a> every block found by a solo miner</li>
+            <li><a href="/solo/odds">Solo odds</a> how long your miner takes to find one</li>
+            <li><a href="/pools">Pool watch</a> who really mines each chain</li>
+            <li><a href="/calculator">Calculator</a> and <a href="/tracker">payout tracker</a></li>
+          </ul>
         </div>
         <div>
-          <h2>An open label registry</h2>
-          <p class="muted">Labels from proof of reserves, public lists and the community, each with its source. Vote, correct or add your own. Free to reuse under CC0.</p>
-          <a href="/ltc/labels">Browse labels</a>
+          <h2 class="h2-h">For holders</h2>
+          <ul>
+            <li><a href="/ltc/rich-list">Litecoin</a> and <a href="/doge/rich-list">Dogecoin</a> rich lists, 10,000 deep</li>
+            <li><a href="/reserves">Exchange reserves</a> what each exchange holds on chain</li>
+            <li><a href="/ltc/whales">Whale alerts</a> and <a href="/ltc/flows">exchange flows</a></li>
+            <li><a href="/ltc/labels">Label registry</a> open, sourced, free to reuse</li>
+          </ul>
         </div>
         <div>
-          <h2>Live blocks and fees</h2>
-          <p class="muted">Blocks as they are mined, mempool, fee estimates, and for Litecoin the MWEB supply, mining pools and network charts.</p>
-          <a href="/ltc/blocks">Litecoin blocks</a> · <a href="/doge/blocks">Dogecoin blocks</a>
-        </div>
-        <div>
-          <h2>API and MCP server</h2>
-          <p class="muted">Every number as JSON, free. Plug AI assistants straight into the chains with the MCP server. API Pro for heavy use, paid in LTC or DOGE.</p>
-          <a href="/developers">Developers</a> · <a href="/mcp">MCP server</a>
+          <h2 class="h2-h">For builders</h2>
+          <ul>
+            <li><a href="/developers">API</a> every number as JSON, free</li>
+            <li><a href="/mcp">MCP server</a> for AI assistants</li>
+            <li><a href="/widgets">Widgets</a> for your own site</li>
+            <li><a href="/learn">Guides</a> how the chains work</li>
+          </ul>
         </div>
       </section>
-    </>
+    </div>
+  );
+}
+
+const LANE_COLOR: Record<string, string> = { ltc: 'var(--c-ltc)', doge: 'var(--c-doge)', bells: 'var(--c-bells)', pep: 'var(--c-pep)' };
+
+/** Every block on four chains in the last 30 minutes, on one time axis. */
+function BlockStrip(props: { strip: Strip }) {
+  const { to, lanes } = props.strip;
+  const from = to - STRIP_SECONDS;
+  const W = 1000;
+  const x = (t: number) => Math.max(0, Math.min(W, ((t - from) / STRIP_SECONDS) * W));
+  const site = (id: string) => (id === 'ltc' ? '/ltc' : `/${id}`);
+  return (
+    <section class="strip" aria-labelledby="strip-h">
+      <div class="strip-head">
+        <h2 id="strip-h" class="h2-h">The last 30 minutes</h2>
+        <p>Each mark is a block. Litecoin miners find one about every two and a half minutes, and through merge mining the same work finds the blocks below it.</p>
+      </div>
+      <div class="strip-lanes">
+        {lanes.map((l) => {
+          const inWin = l.blocks.filter((b) => b.t >= from);
+          const parent = l.id === 'ltc';
+          return (
+            <div class={`lane${parent ? ' lane-p' : ''}`} style={`--lc:${LANE_COLOR[l.id]}`}>
+              <div class="lane-l">
+                <a href={site(l.id)}>{l.name}</a>
+                <span>{l.height ? `#${num(l.height)}` : 'no data'}</span>
+              </div>
+              <svg class="lane-s" viewBox={`0 0 ${W} 40`} preserveAspectRatio="none" role="img" aria-label={`${l.name}: ${inWin.length} blocks in the last 30 minutes`}>
+                <line x1="0" y1="39.5" x2={W} y2="39.5" class="lane-base" />
+                {inWin.map((b) => (
+                  <a href={`${site(l.id)}/block/${b.h}`}>
+                    <title>{`${l.name} block ${num(b.h)}${b.pool ? `, ${b.pool}` : ''}, ${Math.max(0, Math.round((to - b.t) / 60))} min ago`}</title>
+                    <rect x={x(b.t) - (parent ? 5 : 1.5)} y={parent ? 2 : 14} width={parent ? 10 : 3} height={parent ? 38 : 26} rx={parent ? 1.5 : 0.5} />
+                  </a>
+                ))}
+              </svg>
+              <div class="lane-n">{inWin.length}</div>
+            </div>
+          );
+        })}
+        <div class="lane lane-axis" aria-hidden="true">
+          <div class="lane-l" />
+          <div class="axis">
+            <span>-30 min</span>
+            <span>20</span>
+            <span>10</span>
+            <span>now</span>
+          </div>
+          <div class="lane-n">blocks</div>
+        </div>
+      </div>
+      <p class="strip-foot">
+        Litecoin marks name their pool on hover. <a href="/merge-mining">How merge mining works</a>
+      </p>
+    </section>
+  );
+}
+
+interface LedgerRow {
+  id: SiteId;
+  price: number | null;
+  height: number | null;
+  note: string;
+  role: string;
+}
+
+function Ledger(props: { rows: LedgerRow[] }) {
+  return (
+    <div class="ledger">
+      {props.rows.map((r) => {
+        const s = SITES[r.id];
+        return (
+          <a class="led-row" href={`/${r.id}`} style={`--lc:${s.accent}`}>
+            <span class="led-name">
+              <Logo id={r.id} size={26} />
+              <span>
+                <strong>{s.chain}</strong>
+                <span class="led-role">{r.role}</span>
+              </span>
+            </span>
+            <span class="led-price">{r.price ? price(r.price) : r.id === 'litvm' ? '' : 'no price'}</span>
+            <span class="led-h">{r.height ? `Block ${num(r.height)}` : ''}</span>
+            <span class="led-note">{r.note}</span>
+            <span class="led-go">{s.name}</span>
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
+function Holders(props: { h: HubCoin }) {
+  const { h } = props;
+  const supply = h.stats?.supply || 0;
+  return (
+    <div>
+      <h2 class="h2-h">
+        Largest {h.coin.name} holders{' '}
+        {h.dist && supply ? <span class="muted">top 100 hold {pct((h.dist.top100 / supply) * 100, 1)}</span> : null}
+      </h2>
+      <ol class="holders">
+        {h.top.map((r) => (
+          <li>
+            <a class={h.topNames.has(r.address) ? '' : 'mono'} href={`${h.base}/address/${r.address}`}>
+              {h.topNames.get(r.address) ?? short(r.address)}
+            </a>
+            <span class="num">{`${compactLtc(r.balance)} ${h.coin.ticker}`}</span>
+          </li>
+        ))}
+      </ol>
+      <a href={`${h.base}/rich-list`}>Full {h.coin.name} rich list</a>
+    </div>
   );
 }
 

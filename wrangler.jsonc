@@ -86,6 +86,96 @@
         "REDIRECT_TO": "https://dogecoinscan.com",
         "REDIRECT_COIN": ""
       }
+    },
+    // Design preview (branch design-preview): no crons, no custom domains, no secrets, noindex.
+    "scryptscan-preview": {
+      "name": "scryptscan-preview",
+      "workers_dev": true,
+      "routes": [],
+      "triggers": { "crons": [] },
+      "d1_databases": [
+    {
+      "binding": "DB_LTC",
+      "database_name": "litecoin-explorer",
+      "database_id": "4d7c1809-1d0a-493d-b643-8816646327b7",
+      "migrations_dir": "migrations"
+    },
+    {
+      "binding": "DB_DOGE",
+      "database_name": "dogecoin-explorer",
+      "database_id": "6c34ad7b-2883-4776-b871-2343a72ffed5",
+      "migrations_dir": "migrations-doge"
+    },
+    {
+      "binding": "DB_ALTS",
+      "database_name": "scrypt-alts",
+      "database_id": "43e857a0-6abb-4736-8216-8ec86d297c47",
+      "migrations_dir": "migrations-alts"
+    }
+  ],
+      "ratelimits": [
+    { "name": "RL_FREE", "namespace_id": "4401", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_PRO", "namespace_id": "4402", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RL_BUILDER", "namespace_id": "4403", "simple": { "limit": 1500, "period": 60 } },
+    { "name": "RL_BUSINESS", "namespace_id": "4404", "simple": { "limit": 3000, "period": 60 } },
+    { "name": "RL_DATA", "namespace_id": "4405", "simple": { "limit": 6000, "period": 60 } }
+  ],
+      "vars": {
+    "HUB_NAME": "ScryptScan",
+    "SITE_NAME": "ScryptScan",
+    "SITE_URL": "https://scryptscan.com",
+    "DONATE_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p",
+    "PAY_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p",
+    "DONATE_DOGE": "DDRoTchBFhDvyBXABNTvTpc2RySvGpngzY",
+    "PAY_DOGE": "DDRoTchBFhDvyBXABNTvTpc2RySvGpngzY",
+    "ADVERTISE_EMAIL": "",
+    "ALERT_MIN_USD": "1000000"
+  }
+    },
+    // Design preview (branch design-preview): no crons, no custom domains, no secrets, noindex.
+    "litecoinscan-preview": {
+      "name": "litecoinscan-preview",
+      "workers_dev": true,
+      "routes": [],
+      "triggers": { "crons": [] },
+      "d1_databases": [
+    {
+      "binding": "DB_LTC",
+      "database_name": "litecoin-explorer",
+      "database_id": "4d7c1809-1d0a-493d-b643-8816646327b7",
+      "migrations_dir": "migrations"
+    },
+    {
+      "binding": "DB_DOGE",
+      "database_name": "dogecoin-explorer",
+      "database_id": "6c34ad7b-2883-4776-b871-2343a72ffed5",
+      "migrations_dir": "migrations-doge"
+    },
+    {
+      "binding": "DB_ALTS",
+      "database_name": "scrypt-alts",
+      "database_id": "43e857a0-6abb-4736-8216-8ec86d297c47",
+      "migrations_dir": "migrations-alts"
+    }
+  ],
+      "ratelimits": [
+    { "name": "RL_FREE", "namespace_id": "4401", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_PRO", "namespace_id": "4402", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RL_BUILDER", "namespace_id": "4403", "simple": { "limit": 1500, "period": 60 } },
+    { "name": "RL_BUSINESS", "namespace_id": "4404", "simple": { "limit": 3000, "period": 60 } },
+    { "name": "RL_DATA", "namespace_id": "4405", "simple": { "limit": 6000, "period": 60 } }
+  ],
+      "vars": {
+    "HUB_NAME": "ScryptScan",
+    "SITE_NAME": "ScryptScan",
+    "SITE_URL": "https://scryptscan.com",
+    "DONATE_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p",
+    "PAY_LTC": "ltc1qf2crm3el6vxfud65twrfp3u749lycncgjjrz9p",
+    "DONATE_DOGE": "DDRoTchBFhDvyBXABNTvTpc2RySvGpngzY",
+    "PAY_DOGE": "DDRoTchBFhDvyBXABNTvTpc2RySvGpngzY",
+    "ADVERTISE_EMAIL": "",
+    "ALERT_MIN_USD": "1000000"
+  }
     }
   }
 }

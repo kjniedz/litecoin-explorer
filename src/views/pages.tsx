@@ -240,7 +240,6 @@ export function HomePage(props: {
           <StatTile label="Circulating" value={`${compactLtc(s.supply)} ${C.ticker}`} sub={C.maxSupply ? `${pct((s.supply / (C.maxSupply * LITOSHI)) * 100, 1)} of ${compactLtc(C.maxSupply * LITOSHI)} max` : 'no supply cap'} />
         </div>
       ) : null}
-      {props.promo ?? null}
       {props.blocks.length ? (
         <BlockRail
           title={`${C.name} blocks`}
@@ -276,6 +275,7 @@ export function HomePage(props: {
       >
         {props.rows.length ? <RichTable rows={props.rows} labels={props.labels} stats={s} compact mweb={props.mweb} /> : <p class="muted">The rich list is loading for the first time. Check back in a minute.</p>}
       </Card>
+      {props.promo ?? null}
       <div class="grid-2">
         <Card title="Concentration" right={<a href="/rich-list">Distribution →</a>}>
           <div class="tiles tiles-2">
@@ -285,7 +285,7 @@ export function HomePage(props: {
             {props.dist.n > 1000 ? <StatTile label={`Top ${num(props.dist.n)}`} value={pct((props.dist.top10000 / supply) * 100)} sub={`${compactLtc(props.dist.top10000)} ${C.ticker}`} /> : null}
           </div>
         </Card>
-        <Card title="Recently labelled" right={<a href="/labels?tab=recent">Registry →</a>}>
+        <Card title={props.recentLabels.length ? 'Recently labelled' : 'Know who owns an address?'} right={<a href="/labels?tab=recent">Registry →</a>}>
           {props.recentLabels.length ? (
             <ul class="list">
               {props.recentLabels.map((l) => (
@@ -301,7 +301,7 @@ export function HomePage(props: {
               ))}
             </ul>
           ) : (
-            <p class="muted">No community labels yet.</p>
+            <p class="muted">Labels name the exchanges, funds and whales behind addresses on every page of this site. Add one with a source and anyone can vote on it.</p>
           )}
           <p>
             <a class="btn" href="/labels/new">

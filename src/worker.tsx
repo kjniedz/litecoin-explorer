@@ -29,6 +29,7 @@ import { esploraSearchHits } from './esplora';
 import { miningRoute, MINING_PATHS } from './views/mining-hub';
 import { directoryRoute, DIRECTORY_PATHS } from './views/directory';
 import { isSoloPath, soloRouteFor } from './views/solo';
+import { blockStrip } from './lib/strip';
 import { isReservesPath, reservesRoute } from './views/reserves';
 import { altsAdmin, altsScheduled, ALTS_CRON, HOURLY_CRON } from './alts';
 import { altSummary } from './lib/hubtiles';
@@ -318,7 +319,7 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
   const p = url.pathname;
   if (p === '/mcp' || p === '/mcp/') return mcpFetch(req, env, ctx);
   if (p === '/') {
-    const [coins, alts] = await Promise.all([
+    const [coins, alts, strip] = await Promise.all([
       Promise.all(COIN_IDS.map((id) => hubCoin(env, id, ctx))),
       // Price comes from the merge-mining feed when the chain source has none, so the tile matches /merge-mining.
       Promise.all(
@@ -327,8 +328,9 @@ async function hubFetch(req: Request, env: RootEnv, ctx: ExecutionContext): Prom
           return { id, ...a, s: a.s ? { ...a.s, priceUsd: a.s.priceUsd ?? px } : null };
         }),
       ),
+      blockStrip(ctx).catch(() => null),
     ]);
-    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} alts={alts} />, { jsonld: ORG_LD(env), title: 'Scrypt Explorers: Litecoin, Dogecoin and Merge-Mined Coins' });
+    return hubPage(env, '/', hubName(env), <HubPage coins={coins} site={hubName(env)} alts={alts} strip={strip} />, { jsonld: ORG_LD(env), title: 'Scrypt Explorers: Litecoin, Dogecoin and Merge-Mined Coins' });
   }
   if (p === '/search') return hubSearch(env, (url.searchParams.get('q') ?? '').trim(), ctx);
   const trust = await trustFetch(req, env, ctx, p);
@@ -775,8 +777,14 @@ export default {
     const url = new URL(req.url);
     const n = nonce();
     try {
-      const res = await route(req, env, ctx, url, n);
-      return secure(res, url, n, await scriptHashes());
+      const res = secure(await route(req, env, ctx, url, n), url, n, await scriptHashes());
+      // Design preview Workers (*-preview.*.workers.dev): never indexed.
+      if (url.hostname.includes('-preview.')) {
+        const r = new Response(res.body, res);
+        r.headers.set('x-robots-tag', 'noindex, nofollow');
+        return r;
+      }
+      return res;
     } finally {
       // Upstream health seen during this request (throttled; usually a no-op).
       if (hasPendingHealth() && env.DB_LTC) ctx.waitUntil(flushHealth(env.DB_LTC));

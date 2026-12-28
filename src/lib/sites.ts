@@ -125,6 +125,12 @@ export const origin = (id: SiteId) => `https://${SITES[id].host}`;
 export function siteForHost(hostname: string): { site: Site; canonical: boolean } | null {
   const h = hostname.toLowerCase();
   if (h === 'localhost' || h === '127.0.0.1') return { site: SITES.hub, canonical: true };
+  // Design preview Workers: scryptscan-preview.<account>.workers.dev is the hub, litecoinscan-preview the LTC site.
+  const pv = h.match(/^([a-z]+)-preview\./);
+  if (pv) {
+    const id = SITE_IDS.find((x) => SITES[x].host.split('.')[0] === pv[1]);
+    if (id) return { site: SITES[id], canonical: true };
+  }
   for (const id of SITE_IDS) {
     const s = SITES[id];
     if (h === s.host) return { site: s, canonical: true };
@@ -137,6 +143,8 @@ export function siteForHost(hostname: string): { site: Site; canonical: boolean 
 /** Origin to use when linking to site `id` from a page served on `hostname` (keeps local dev local). */
 export function originFrom(id: SiteId, hostname: string, port = ''): string {
   const h = hostname.toLowerCase();
+  const pv = h.match(/^[a-z]+-preview\.(.+)$/);
+  if (pv && (id === 'hub' || id === 'ltc')) return `https://${SITES[id].host.split('.')[0]}-preview.${pv[1]}`;
   if (h === 'localhost' || h === '127.0.0.1' || h.endsWith('.localhost')) {
     const label = SITES[id].host.split('.')[0];
     return `http://${id === 'hub' ? 'localhost' : `${label}.localhost`}${port ? `:${port}` : ''}`;
